@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_INPUTS, type LaunchInputs } from "./scenario";
+import {
+  DEFAULT_INPUTS,
+  DEFAULT_TOKEN_INPUTS,
+  type LaunchInputs,
+  type TokenLaunchInputs,
+} from "./scenario";
 import type { LiveEvidence } from "./market-evidence";
-import { runSolvencyAgent } from "./solvency-agent";
+import { runSolvencyAgent, runTokenSolvencyAgent } from "./solvency-agent";
 import { parseSolanaAddress, type SolanaTreasuryEvidence } from "./solana-evidence";
 
 const now = Date.now();
@@ -41,6 +46,20 @@ function run(overrides: Partial<LaunchInputs> = {}, evidence: LiveEvidence | nul
 
 function complete(overrides: Partial<LaunchInputs> = {}, evidence: LiveEvidence | null = null) {
   const result = run(overrides, evidence);
+  expect(result.status).toBe("complete");
+  if (result.status !== "complete") throw new Error(result.error);
+  return result;
+}
+
+function completeToken(
+  overrides: Partial<TokenLaunchInputs> = {},
+  evidence: LiveEvidence | null = null,
+) {
+  const result = runTokenSolvencyAgent(
+    { ...DEFAULT_TOKEN_INPUTS, ...overrides },
+    evidence,
+    { now: () => now },
+  );
   expect(result.status).toBe("complete");
   if (result.status !== "complete") throw new Error(result.error);
   return result;
@@ -199,5 +218,44 @@ describe("solvency policy agent", () => {
         .every((value) => value === null || value.isFinite()),
     )).toBe(true);
     expect(result.policy.proposedProtectedUsdcUsd.isZero()).toBe(true);
+  });
+
+  it("generates token-sale findings and an operating reserve after liquidity", () => {
+    const result = completeToken();
+    const withWallet = runTokenSolvencyAgent(
+      { ...DEFAULT_TOKEN_INPUTS },
+      null,
+      { now: () => now, solanaWallet },
+    );
+
+    expect(result.mode).toBe("token");
+    expect(result.verdict).toBe("FRAGILE");
+    expect(result.scenarios).toHaveLength(5);
+    expect(result.policy.baselineGrossTreasuryUsd.toString()).toBe("97500");
+    expect(result.policy.plannedLiquidityReserveUsd.toString()).toBe("19500");
+    expect(result.policy.availableTreasuryUsd.toString()).toBe("78000");
+    expect(result.policy.proposedProtectedReserveUsd.toString()).toBe("70000");
+    expect(result.findings.some(({ id }) => id === "token-downside-shortfall")).toBe(true);
+    expect(result.findings.some(({ id }) => id === "planned-liquidity-reserve")).toBe(true);
+    expect(result.workflow[2].detail).toContain("token-launch finding");
+    expect(result.checks.every(({ passed }) => passed)).toBe(true);
+    expect(withWallet.status).toBe("complete");
+    if (withWallet.status !== "complete") return;
+    expect(withWallet.evidence.solanaWallet).toEqual(solanaWallet);
+    expect(withWallet.policy.availableTreasuryUsd.eq(result.policy.availableTreasuryUsd)).toBe(true);
+  });
+
+  it("reports unavailable token break-even and not-ready when the denominator is zero", () => {
+    const result = completeToken({ salePrice: "0" });
+    const baseline = result.scenarios.find(({ role }) => role === "baseline");
+
+    expect(result.verdict).toBe("NOT READY");
+    expect(baseline?.result.requiredSaleCompletion).toEqual({
+      status: "unavailable",
+      reason: "zero-denominator",
+    });
+    expect(result.findings.some(({ id }) => id === "token-below-required-completion")).toBe(true);
+    expect(result.policy.availableTreasuryUsd.isZero()).toBe(true);
+    expect(result.checks.every(({ passed }) => passed)).toBe(true);
   });
 });

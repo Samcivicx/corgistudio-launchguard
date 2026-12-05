@@ -55,6 +55,58 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("LaunchGuard form", () => {
+  it("preserves the existing NFT default calculation", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+
+    expect((screen.getByRole("radio", { name: "NFT Collection" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Collection supply") as HTMLInputElement).value).toBe("10000");
+    expect(screen.getByText("+$27,500.00")).toBeTruthy();
+    expect(screen.getByText(/50% SOLD \/ 0% SOL/)).toBeTruthy();
+  });
+
+  it("switches modes with separate inputs and mode-specific language", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+
+    fireEvent.click(screen.getByRole("radio", { name: "Token Launch" }));
+    expect(screen.getByLabelText(/Public-sale allocation/)).toBeTruthy();
+    expect(screen.getByLabelText("Sale price")).toBeTruthy();
+    expect(screen.getByLabelText("Expected tokens sold")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: /SALE COMPLETION/ })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Public-sale allocation/), { target: { value: "12000" } });
+
+    fireEvent.click(screen.getByRole("radio", { name: "NFT Collection" }));
+    expect(screen.getByLabelText("Collection supply").getAttribute("value")).toBe("10000");
+    fireEvent.change(screen.getByLabelText("Collection supply"), { target: { value: "15000" } });
+
+    fireEvent.click(screen.getByRole("radio", { name: "Token Launch" }));
+    expect((screen.getByLabelText(/Public-sale allocation/) as HTMLInputElement).value).toBe("12000");
+    fireEvent.click(screen.getByRole("radio", { name: "NFT Collection" }));
+    expect((screen.getByLabelText("Collection supply") as HTMLInputElement).value).toBe("15000");
+    expect(screen.getByText(/50% SOLD \/ 0% SOL/)).toBeTruthy();
+  });
+
+  it("invalidates agent reports when switching launch modes", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+    expect(await screen.findByRole("region", { name: "Solvency agent verdict" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Token Launch" }));
+    expect(screen.queryByRole("region", { name: "Solvency agent verdict" })).toBeNull();
+    expect(screen.getByText(/Inputs, launch mode or market evidence changed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+
+    expect(await screen.findByRole("region", { name: "Solvency agent verdict" })).toBeTruthy();
+    expect(screen.getByText("Token operating reserve policy")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Required sale completion" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "NFT Collection" }));
+    expect(screen.queryByRole("region", { name: "Solvency agent verdict" })).toBeNull();
+    expect(screen.getByText(/Inputs, launch mode or market evidence changed/)).toBeTruthy();
+  });
+
   it("shows field errors and removes stale results until corrected", async () => {
     render(<LaunchGuard />);
     await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
@@ -170,7 +222,7 @@ describe("LaunchGuard form", () => {
     fireEvent.change(screen.getByLabelText("Collection supply"), { target: { value: "12000" } });
     expect(screen.queryByRole("region", { name: "Solvency agent verdict" })).toBeNull();
     expect(screen.queryByText("Creator reserve policy")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("Inputs or market evidence changed");
+    expect(screen.getByRole("status").textContent).toContain("market evidence changed");
   });
 
   it("limits initial findings to three and exposes more with an accessible toggle", async () => {

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  calculateScenario, DEFAULT_INPUTS, formatNumber, formatRequiredPercent,
-  validateInputs, type LaunchInputs,
+  calculateScenario, calculateTokenScenario, DEFAULT_INPUTS, DEFAULT_TOKEN_INPUTS,
+  formatNumber, formatRequiredPercent, validateInputs, validateTokenInputs,
+  type LaunchInputs, type TokenLaunchInputs,
 } from "./scenario";
 
 const withInputs = (changes: Partial<LaunchInputs>) => ({ ...DEFAULT_INPUTS, ...changes });
+const withTokenInputs = (changes: Partial<TokenLaunchInputs>) => ({ ...DEFAULT_TOKEN_INPUTS, ...changes });
 
 describe("launch scenario engine", () => {
   it("calculates every formula and the whole-mint break-even threshold", () => {
@@ -83,5 +85,62 @@ describe("launch scenario engine", () => {
     expect(Object.keys(errors).sort()).toEqual(["feeBps", "monthly", "sellThrough", "solPrice", "supply"]);
     expect(() => calculateScenario(invalid, "0")).toThrow("invalid inputs");
     expect(() => calculateScenario(DEFAULT_INPUTS, "-101")).toThrow("Price shock");
+  });
+
+  it("calculates token proceeds, liquidity reserve and required sale completion", () => {
+    const result = calculateTokenScenario(DEFAULT_TOKEN_INPUTS, "0");
+
+    expect(result.tokensSold.toString()).toBe("5000");
+    expect(result.grossSol.toString()).toBe("1000");
+    expect(result.netSol.toString()).toBe("975");
+    expect(result.grossTreasuryUsd.toString()).toBe("97500");
+    expect(result.liquidityReserveUsd.toString()).toBe("19500");
+    expect(result.availableTreasuryUsd.toString()).toBe("78000");
+    expect(result.obligationsUsd.toString()).toBe("70000");
+    expect(result.surplusUsd.toString()).toBe("8000");
+    expect(result.coverage?.toDecimalPlaces(4).toString()).toBe("1.1143");
+    expect(result.requiredSaleCompletion.status).toBe("available");
+    if (result.requiredSaleCompletion.status === "available") {
+      expect(result.requiredSaleCompletion.percentage.toDecimalPlaces(5).toString()).toBe("44.87179");
+    }
+  });
+
+  it("reuses sale-completion stress rows and the selected SOL shock", () => {
+    const result = calculateTokenScenario(DEFAULT_TOKEN_INPUTS, "-60", "25");
+
+    expect(result.saleCompletion.toString()).toBe("25");
+    expect(result.tokensSold.toString()).toBe("2500");
+    expect(result.scenarioPrice.toString()).toBe("40");
+    expect(result.availableTreasuryUsd.toString()).toBe("15600");
+    expect(result.surplusUsd.toString()).toBe("-54400");
+  });
+
+  it.each([
+    ["zero allocation", { publicSaleAllocation: "0" }],
+    ["zero sale price", { salePrice: "0" }],
+    ["full platform fee", { platformFeeBps: "10000" }],
+    ["zero SOL price", { solPrice: "0" }],
+    ["full liquidity reserve", { liquidityReservePercent: "100" }],
+  ])("returns an explicit unavailable break-even for %s", (_label, changes) => {
+    const result = calculateTokenScenario(withTokenInputs(changes), "0");
+    expect(result.requiredSaleCompletion).toEqual({
+      status: "unavailable",
+      reason: "zero-denominator",
+    });
+  });
+
+  it("validates token percentages and fees independently of NFT inputs", () => {
+    const invalid = withTokenInputs({
+      expectedSoldPercent: "100.01",
+      platformFeeBps: "10001",
+      liquidityReservePercent: "101",
+    });
+
+    expect(Object.keys(validateTokenInputs(invalid)).sort()).toEqual([
+      "expectedSoldPercent",
+      "liquidityReservePercent",
+      "platformFeeBps",
+    ]);
+    expect(() => calculateTokenScenario(invalid, "0")).toThrow("invalid inputs");
   });
 });

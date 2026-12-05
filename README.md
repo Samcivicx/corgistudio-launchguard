@@ -2,9 +2,28 @@
 
 A new standalone hackathon feature for Solana creators. A mint can sell out while a launch still lacks enough treasury to meet its commitments. LaunchGuard makes those assumptions visible through deterministic solvency stress tests.
 
+## Launch modes
+
+Choose **NFT Collection** or **Token Launch** above the launch inputs. NFT Collection remains the default and preserves the existing mint, sell-through, fee, obligation and reserve calculations. Token Launch uses a separate set of assumptions; the two launch economics are never combined. Each mode's inputs stay in the current browser session when switching modes, and changing modes invalidates the previous agent report.
+
+Token Launch models the public-sale allocation only. For each existing SOL/USD shock and 25%, 50%, 75% or 100% sale-completion row, it calculates:
+
+- Tokens sold = public-sale allocation × sale completion % ÷ 100.
+- Gross SOL = tokens sold × sale price in SOL per token.
+- Net SOL = gross SOL × (1 − platform fee bps ÷ 10,000).
+- Gross treasury USD = net SOL × scenario SOL/USD price.
+- Planned liquidity reserve USD = gross treasury USD × (liquidity reserve % ÷ 100).
+- Available treasury USD = gross treasury USD − planned liquidity reserve USD.
+- Required obligations USD = upfront obligations + monthly operating cost × desired operating-reserve months.
+- Surplus or shortfall = available treasury USD − required obligations USD.
+- Coverage = available treasury USD ÷ required obligations USD; N/A when obligations are zero.
+- Required sale completion = required obligations ÷ (public-sale allocation × sale price × (1 − platform fee bps ÷ 10,000) × scenario SOL/USD price × (1 − liquidity reserve % ÷ 100)) × 100. It is explicitly unavailable when the full-sale available-proceeds denominator is zero or invalid.
+
+Token quantities and intermediate calculations use decimal arithmetic without flooring fractional tokens. Status and verdicts use unrounded values; token quantities and USD are displayed to two decimal places, gross/net SOL to four decimal places, and required sale completion is rounded up to two decimal places so the displayed threshold is not understated. Token mode's operating-reserve policy is calculated only after the planned liquidity reserve and does not imply a token deployment, swap or transaction.
+
 ## Live evidence and fixture mode
 
-Enter supply, SOL mint price, expected sell-through, platform fee, upfront obligations, monthly operating cost and reserve months. The local engine compares 25%, 50%, 75% and 100% sell-through against historical SOL shocks when live evidence is available. Select a matrix cell to inspect it. Default launch inputs are illustrative, not recommendations.
+In NFT Collection mode, enter supply, SOL mint price, expected sell-through, platform fee, upfront obligations, monthly operating cost and reserve months. The local engine compares 25%, 50%, 75% and 100% sell-through against historical SOL shocks when live evidence is available. Select a matrix cell to inspect it. Default launch inputs are illustrative, not recommendations.
 
 The server reads `COINGECKO_API_KEY` and requests the current SOL/USD price and 400 days of daily SOL/USD history from the [CoinGecko Pro API](https://docs.coingecko.com/reference/endpoint-overview). Analyst plans support the required historical range. The key stays server-side; the application does not send upstream error bodies to the browser. The evidence status endpoint returns HTTP 200 for both valid states; callers must check its `status` and `code`, since `unavailable` is not live data. The UI displays retrieval and price-update times, the daily history window and attribution.
 
