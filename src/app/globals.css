@@ -5,6 +5,8 @@ body {
   background: #080e14;
   color: #e8eff2;
   font-family: Arial, Helvetica, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 button, input { font: inherit; }

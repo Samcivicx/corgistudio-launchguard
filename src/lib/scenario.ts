@@ -27,7 +27,6 @@ export const DEFAULT_INPUTS: LaunchInputs = {
 };
 
 export const SELL_THROUGHS = ["25", "50", "75", "100"] as const;
-export const PRICE_SHOCKS = ["-60", "-40", "-20", "0", "20"] as const;
 
 const decimalPattern = /^\d{1,12}(?:\.\d{1,9})?$/;
 const integerPattern = /^\d{1,12}$/;
@@ -77,8 +76,8 @@ export function calculateScenario(inputs: LaunchInputs, shock: string, sellThrou
   if (Object.keys(validateInputs({ ...inputs, sellThrough })).length > 0) {
     throw new Error("Cannot calculate a scenario with invalid inputs.");
   }
-  if (!/^-?\d{1,4}(?:\.\d{1,9})?$/.test(shock) || new D(shock).lt(-100) || new D(shock).gt(1000)) {
-    throw new Error("Price shock must be between -100% and 1000%.");
+  if (!/^-?\d{1,12}(?:\.\d{1,9})?$/.test(shock) || new D(shock).lt(-100)) {
+    throw new Error("Price shock must be at least -100% and fit the supported precision.");
   }
 
   const supply = new D(inputs.supply);

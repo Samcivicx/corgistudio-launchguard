@@ -2,11 +2,17 @@
 
 A new standalone hackathon feature for Solana creators. A mint can sell out while a launch still lacks enough treasury to meet its commitments. LaunchGuard makes those assumptions visible through deterministic solvency stress tests.
 
-## Batch one
+## Live evidence and fixture mode
 
-Enter supply, SOL mint price, expected sell-through, platform fee, upfront obligations, monthly operating cost, reserve months and a SOL/USD fixture price. The local scenario engine compares 25%, 50%, 75% and 100% sell-through against SOL price shocks of -60%, -40%, -20%, 0% and +20%. Select a matrix cell to inspect it. The default inputs are illustrative, not recommendations.
+Enter supply, SOL mint price, expected sell-through, platform fee, upfront obligations, monthly operating cost and reserve months. The local engine compares 25%, 50%, 75% and 100% sell-through against historical SOL shocks when live evidence is available. Select a matrix cell to inspect it. Default launch inputs are illustrative, not recommendations.
 
-**Data integration pending — illustrative fixture.** Prices are user-editable local fixtures, not live CoinGecko data. No wallet, onchain data, transaction, account, API key or failure probability is involved. Scenario analysis, not financial advice.
+The server reads `COINGECKO_API_KEY` and requests the current SOL/USD price and 400 days of daily SOL/USD history from the [CoinGecko Pro API](https://docs.coingecko.com/reference/endpoint-overview). Analyst plans support the required historical range. The key stays server-side; the application does not send upstream error bodies to the browser. The evidence status endpoint returns HTTP 200 for both valid states; callers must check its `status` and `code`, since `unavailable` is not live data. The UI displays retrieval and price-update times, the daily history window and attribution.
+
+The service requires at least 366 consecutive UTC daily price points spanning 365 days, with the latest point no more than three days old. For each pair exactly 30 days apart, it calculates `(end / start − 1) × 100` using decimal arithmetic. It sorts these overlapping observations and selects the nearest-rank 5th, 25th, 75th and 95th percentiles, rounding shocks to nine decimal places. A 0% baseline is always included. These are historical stress observations, **not predictions or probabilities**. CoinGecko notes historical values can be revised for up to two days.
+
+If the key is missing, the request fails, data is stale or history is insufficient, the interface visibly switches to an editable local price fixture and fixed illustrative shocks of -60%, -40%, -20%, 0% and +20%. Those values are not CoinGecko data. Live price evidence expires after ten minutes from CoinGecko's update timestamp; use **Refresh evidence** to retry. No wallet, onchain data, transaction, account or failure probability is involved. Scenario analysis, not financial advice.
+
+The server coalesces concurrent requests and caches successful evidence in memory for up to five minutes, or until its price expires; failures are cached for 30 seconds. This is per-process only, not a distributed rate limiter. Configure provider-level rate limiting before any public deployment.
 
 ## Method
 
@@ -14,7 +20,7 @@ Calculations use `decimal.js`, not native floating-point arithmetic. Sell-throug
 
 - Minted = floor(supply × sell-through / 100).
 - Gross SOL = minted × mint price; net SOL = gross × (1 − fee bps / 10,000).
-- Scenario SOL price = fixture SOL/USD × (1 + shock / 100).
+- Scenario SOL price = live or fixture SOL/USD × (1 + shock / 100).
 - Treasury USD = net SOL × scenario SOL price.
 - Obligations USD = upfront + monthly cost × reserve months.
 - Surplus or shortfall = treasury − obligations.
@@ -41,4 +47,4 @@ npm run lint
 npm run build
 ```
 
-No environment file is required. Git ignores environment files except `.env.example` and common private-key, wallet and keypair filenames. Ignore rules cannot identify every possible secret filename: never place real credentials or key material in the project.
+No key is required to use fixture mode. For live evidence, copy `.env.example` to `.env.local` and configure `COINGECKO_API_KEY` locally, then restart the server. Use a Pro API key with sufficient plan access; never put it in a `NEXT_PUBLIC_` variable. Git ignores `.env.local` and other environment files except `.env.example`, as well as common private-key, wallet and keypair filenames. Ignore rules cannot identify every possible secret filename: never commit credentials or key material.
