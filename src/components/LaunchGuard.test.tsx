@@ -101,4 +101,57 @@ describe("LaunchGuard form", () => {
     await screen.findByText("Live evidence is unavailable. Check server connectivity and try again.");
     expect(screen.queryByText(/sensitive-upstream-message/)).toBeNull();
   });
+
+  it("runs the agent workflow and presents a proposed reserve without moving funds", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+    expect(await screen.findByRole("region", { name: "Solvency agent verdict" })).toBeTruthy();
+    expect(screen.getByText("COLLECT", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("STRESS", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("DIAGNOSE", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("PLAN", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("VERIFY", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("Proposed policy — no funds moved.")).toBeTruthy();
+    expect(screen.getByText("LIMITED · FIXTURE OR UNAVAILABLE EVIDENCE")).toBeTruthy();
+  });
+
+  it("invalidates the previous agent report when a creator input changes", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+    await screen.findByRole("region", { name: "Solvency agent verdict" });
+    expect(screen.getByText("Creator reserve policy")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Collection supply"), { target: { value: "12000" } });
+    expect(screen.queryByRole("region", { name: "Solvency agent verdict" })).toBeNull();
+    expect(screen.queryByText("Creator reserve policy")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Inputs or market evidence changed");
+  });
+
+  it("limits initial findings to three and exposes more with an accessible toggle", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+    fireEvent.change(screen.getByLabelText("Mint price"), { target: { value: "0.05" } });
+    const runButton = screen.getByRole("button", { name: "Run solvency agent" });
+    expect(runButton.tabIndex).toBe(0);
+    fireEvent.click(runButton);
+    await screen.findByRole("region", { name: "Solvency agent verdict" });
+    const findings = document.getElementById("agent-findings-list");
+    expect(findings?.querySelectorAll("li")).toHaveLength(3);
+    const toggle = screen.getByRole("button", { name: /Show \d+ more findings/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(findings?.querySelectorAll("li").length).toBeGreaterThan(3);
+  });
+
+  it("blocks agent calculations when inputs are invalid", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+    fireEvent.change(screen.getByLabelText("Collection supply"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+    expect(await screen.findByText("INSUFFICIENT EVIDENCE")).toBeTruthy();
+    expect(screen.getByText("Blocked", { selector: "span" })).toBeTruthy();
+    expect(screen.queryByText("Creator reserve policy")).toBeNull();
+  });
 });

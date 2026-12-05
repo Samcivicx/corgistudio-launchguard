@@ -14,6 +14,14 @@ If the key is missing, the request fails, data is stale or history is insufficie
 
 The server coalesces concurrent requests and caches successful evidence in memory for up to five minutes, or until its price expires; failures are cached for 30 seconds. This is per-process only, not a distributed rate limiter. Configure provider-level rate limiting before any public deployment.
 
+## Autonomous solvency agent
+
+**Run solvency agent** performs a synchronous, deterministic workflow: COLLECT validates inputs and records live-source timestamps or fixture quality; STRESS evaluates every evidence shock and its required sell-through; DIAGNOSE prioritizes threshold findings; PLAN calculates a protected reserve; VERIFY independently recomputes the scenario and policy totals, checks finding/verdict consistency, and rejects non-finite or negative reserve outputs. Fixture-only evidence lowers confidence but does not prevent a verdict. `INSUFFICIENT EVIDENCE` is reserved for invalid inputs or calculations that cannot be completed.
+
+The verdict uses baseline solvency and expected sell-through first: either failure is **NOT READY**. A covered baseline is **FRAGILE** when the meaningful downside fails, baseline coverage is below 1.25×, or proposed reserve use exceeds 80% of baseline proceeds; otherwise it is **RESILIENT**. Meaningful downside is live P25 or the explicitly labeled -40% fixture. A live P05 shortfall is separately diagnosed as a historical lower-tail observation, never a prediction.
+
+The proposed protected target is upfront obligations plus monthly cost multiplied by reserve months. Recommended protected USDC is capped at both that target and available baseline net proceeds; the funding gap and remaining SOL are calculated from the same baseline. USDC is treated as a 1:1 USD policy value for display only. Every policy requires creator approval and is labeled **Proposed policy — no funds moved.** No wallet, swap or transaction is involved.
+
 ## Method
 
 Calculations use `decimal.js`, not native floating-point arithmetic. Sell-through and price shocks are percentages:

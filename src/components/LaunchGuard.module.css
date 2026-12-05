@@ -133,12 +133,83 @@
 .formulas strong { display: block; color: #e3eeef; font-size: 16px; margin-bottom: 6px; }
 .footer { max-width: 1440px; margin: auto; padding: 22px 5% 28px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 15px; color: #c0d1d5; border-top: 1px solid #40535b; font-size: 16px; }
 .footer > span:first-child, .footer > span:last-child { font-size: 12px; font-weight: 700; letter-spacing: .08em; color: #c8d9dc; }
+.agentPanel { margin-top: 16px; padding: 28px; }
+.agentHeader { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; }
+.agentHeader > div { min-width: 0; }
+.agentHeader h2 { margin: 8px 0; font-size: 26px; line-height: 1.25; }
+.agentHeader p, .agentIntro, .invalidatedNotice { max-width: 850px; margin: 0; color: #c2d2d6; font-size: 16px; line-height: 1.5; }
+.runAgent { flex: 0 0 auto; padding: 13px 20px; border: 1px solid #a9eeee; background: #25565b; color: #f0ffff; font-size: 16px; font-weight: 700; }
+.runAgent:hover { background: #327078; }
+.invalidatedNotice { margin-top: 18px; padding: 12px 14px; border-left: 3px solid #e8c98f; color: #f1dfbf; background: #30291f; }
+.agentIntro { margin-top: 24px; }
+.workflow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 0; margin: 24px 0; list-style: none; }
+.workflowStep { min-width: 0; padding: 15px; border: 1px solid #536a73; background: #0e191f; }
+.workflowcomplete { border-top: 3px solid #82d6bb; }
+.workflowblocked { border-top: 3px solid #ffc0b1; background: #2b2021; }
+.workflownot-run { border-top: 3px solid #71858b; }
+.workflowIndex { display: inline-block; margin-right: 8px; color: #a9e3e5; font-size: 13px; font-weight: 700; }
+.workflowStep > strong { color: #e7f2f3; font-size: 14px; letter-spacing: .06em; }
+.workflowStatus { display: block; margin-top: 8px; color: #c8dbdc; font-size: 14px; font-weight: 600; }
+.workflowStep p { margin: 8px 0 0; color: #c2d2d6; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.verdictCard { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; padding: 22px; border: 1px solid #68888d; background: linear-gradient(110deg, #17363b, #111e25 75%); }
+.verdictCard h3 { margin: 7px 0; font-size: clamp(30px, 5vw, 42px); line-height: 1.1; letter-spacing: .02em; }
+.verdictCard p { margin: 0; color: #d3e2e4; font-size: 16px; line-height: 1.5; }
+.verdictNOTREADY { border-color: #b2786b; background: linear-gradient(110deg, #402a29, #211c20 75%); }
+.verdictFRAGILE { border-color: #a69169; background: linear-gradient(110deg, #3c3323, #211f1a 75%); }
+.verdictRESILIENT { border-color: #629a88; background: linear-gradient(110deg, #1d4037, #14221f 75%); }
+.verdictINSUFFICIENTEVIDENCE { border-color: #849397; }
+.confidence { display: grid; gap: 7px; max-width: 340px; padding: 13px 15px; border: 1px solid #546a70; background: #0d171d; }
+.confidence span, .confidence strong { font-size: 13px; letter-spacing: .06em; }
+.confidence span { color: #b9cdd0; }
+.confidence strong { color: #f0dcad; line-height: 1.45; }
+.agentFindings { margin: 26px 0; }
+.agentSubheading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px; margin: 24px 0 12px; }
+.agentSubheading h3 { margin: 5px 0 0; font-size: 21px; line-height: 1.3; }
+.agentSubheading > span { color: #c2d2d6; font-size: 14px; }
+.findingList { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 0; margin: 14px 0; list-style: none; }
+.finding { min-width: 0; padding: 16px; border: 1px solid #536a73; background: #0e191f; }
+.findingHeading { display: flex; align-items: flex-start; gap: 9px; }
+.findingHeading h4 { margin: 0; color: #f0f5f5; font-size: 17px; line-height: 1.35; }
+.findingKind { display: inline-block; margin-top: 9px; color: #b7d5d5; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.severity { flex: 0 0 auto; padding: 3px 6px; border: 1px solid #8e9da0; color: #dbe5e6; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+.severitycritical { border-color: #b2786b; color: #ffd1c6; }
+.severitywarning { border-color: #a69169; color: #f0dcad; }
+.severityinfo { border-color: #6b9da2; color: #b3e8e9; }
+.finding p { margin: 11px 0; color: #cad9dc; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.finding .calculationRef { color: #b9cdd0; }
+.finding a, .whyVerdict a { color: #aee9eb; font-size: 15px; text-decoration: underline; }
+.findingsToggle { padding: 9px 13px; border: 1px solid #718a91; color: #e7f4f4; background: #17272e; font-size: 15px; }
+.noFindings { color: #c8dbdc; font-size: 15px; }
+.agentTable { width: 100%; min-width: 920px; border-collapse: collapse; }
+.agentTable th, .agentTable td { padding: 12px; border: 1px solid #455b64; text-align: left; color: #d2e0e2; font-size: 14px; line-height: 1.45; }
+.agentTable thead th { color: #c3e9e9; background: #12252b; }
+.agentTable tbody th { color: #edf5f5; }
+.policyPanel { margin-top: 26px; padding: 20px; border: 1px solid #6b806f; background: #12231f; }
+.policyPanel .agentSubheading { margin-top: 0; }
+.policyPromise { display: inline-block; margin: 2px 0 12px; padding: 8px 10px; border: 1px solid #7ba58f; color: #d2f3df; background: #183229; font-size: 15px; font-weight: 700; }
+.policyFormula, .policyFoot { color: #d0dedb; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.policyFormula strong { color: #eddbb6; }
+.policyGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; margin: 15px 0; }
+.policyGrid > div { min-width: 0; padding: 12px 4px; border-bottom: 1px solid #425d54; }
+.policyGrid dt { color: #c1d4ce; font-size: 14px; line-height: 1.45; }
+.policyGrid dd { margin: 6px 0 0; color: #f1f5eb; font-size: 19px; font-weight: 700; overflow-wrap: anywhere; }
+.policyFoot { margin-bottom: 0; }
+.whyVerdict { margin-top: 20px; padding: 14px 16px; border: 1px solid #4f666e; background: #101b21; }
+.whyVerdict summary { color: #d9eeee; cursor: pointer; font-size: 16px; font-weight: 700; }
+.whyVerdict p { color: #c3d3d6; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.agentEvidence { margin-top: 20px; padding: 16px; border-left: 3px solid #75afb2; background: #0d181e; overflow-wrap: anywhere; }
+.agentEvidence p { margin: 8px 0; color: #c8d8db; font-size: 14px; line-height: 1.5; }
+.agentEvidence strong { color: #ecf7f6; }
+.agentEvidence .evidenceDisclaimer { color: #e0d2b4; font-size: 14px; }
+.agentFailure { margin: 20px 0 0; padding: 14px; border-left: 3px solid #d88d7e; color: #ffd1c6; background: #302323; font-size: 16px; line-height: 1.5; }
 @media (max-width: 850px) {
   .workspace { grid-template-columns: 1fr; }
   .heroStamp { flex-basis: 145px; width: 145px; height: 145px; }
   .stampInner { width: 115px; height: 115px; }
   .stampInner span { font-size: 28px; }
   .evidence { grid-template-columns: 1fr; gap: 24px; }
+  .workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .findingList { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
   .topbar { min-height: 72px; }
@@ -158,4 +229,12 @@
   .legend { padding: 5px 0; }
   .formulas { grid-template-columns: 1fr; }
   .footer { flex-direction: column; }
+  .agentPanel { padding: 18px; }
+  .agentHeader h2 { font-size: 23px; }
+  .runAgent { width: 100%; }
+  .workflow { grid-template-columns: 1fr; }
+  .verdictCard { align-items: flex-start; flex-direction: column; padding: 18px; }
+  .confidence { max-width: none; width: 100%; }
+  .policyPanel { padding: 16px; }
+  .policyGrid { grid-template-columns: 1fr; }
 }
