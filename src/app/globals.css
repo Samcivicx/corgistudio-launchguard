@@ -1,0 +1,16 @@
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0;
+  background: #080e14;
+  color: #e8eff2;
+  font-family: Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 2px solid #78e2e7;
+  outline-offset: 3px;
+}
+::selection { background: #1d727a; color: white; }
