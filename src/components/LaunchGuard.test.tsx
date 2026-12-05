@@ -1,6 +1,36 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+
+vi.mock("./DevnetEvidenceClientOnly", () => ({
+  default: ({
+    onWalletEvidenceChange,
+  }: {
+    onWalletEvidenceChange: (evidence: {
+      cluster: "devnet";
+      address: string;
+      balanceLamports: string;
+      balanceSol: string;
+      retrievedAt: string;
+      source: "Solana devnet RPC";
+    } | null) => void;
+  }) => (
+    <button
+      type="button"
+      onClick={() => onWalletEvidenceChange({
+        cluster: "devnet",
+        address: "11111111111111111111111111111111",
+        balanceLamports: "2500000000",
+        balanceSol: "2.5",
+        retrievedAt: "2026-12-05T00:00:00.000Z",
+        source: "Solana devnet RPC",
+      })}
+    >
+      Simulate connected devnet wallet
+    </button>
+  ),
+}));
+
 import LaunchGuard from "./LaunchGuard";
 
 const liveEvidence = (age = 60_000) => ({
@@ -114,6 +144,21 @@ describe("LaunchGuard form", () => {
     expect(screen.getByText("VERIFY", { selector: "strong" })).toBeTruthy();
     expect(screen.getByText("Proposed policy — no funds moved.")).toBeTruthy();
     expect(screen.getByText("LIMITED · FIXTURE OR UNAVAILABLE EVIDENCE")).toBeTruthy();
+  });
+
+  it("adds optional wallet facts to agent evidence without requiring a wallet", async () => {
+    render(<LaunchGuard />);
+    await screen.findByText("Set COINGECKO_API_KEY on the server to enable live evidence.");
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+    expect(await screen.findByRole("region", { name: "Solvency agent verdict" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Simulate connected devnet wallet" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run solvency agent" }));
+
+    expect(await screen.findByText(/Verified Solana devnet facts/)).toBeTruthy();
+    expect(screen.getByText(/Read-only observed balance: 2\.5 SOL \(2500000000 lamports\)/)).toBeTruthy();
+    expect(screen.getByText("Balance source: Solana devnet RPC.")).toBeTruthy();
+    expect(screen.getByText(/separate from projected launch proceeds/)).toBeTruthy();
   });
 
   it("invalidates the previous agent report when a creator input changes", async () => {

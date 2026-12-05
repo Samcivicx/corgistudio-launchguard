@@ -16,6 +16,7 @@ import {
   type EvidenceResult,
   type StressScenario,
 } from "./market-evidence";
+import type { SolanaTreasuryEvidence } from "./solana-evidence";
 
 const D = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_HALF_UP });
 const MAX_PRICE_AGE_MS = 10 * 60 * 1000;
@@ -46,6 +47,7 @@ export type AgentEvidence = {
   retrievedAt?: string;
   observationStart?: string;
   observationEnd?: string;
+  solanaWallet?: SolanaTreasuryEvidence;
 };
 export type AgentStep = {
   id: "collect" | "stress" | "diagnose" | "plan" | "verify";
@@ -168,7 +170,11 @@ function invalidEvidenceCode(evidence: EvidenceResult | null, now: number): Evid
   return undefined;
 }
 
-function assessEvidence(evidence: EvidenceResult | null, now: number): AgentEvidence {
+function assessEvidence(
+  evidence: EvidenceResult | null,
+  now: number,
+  solanaWallet?: SolanaTreasuryEvidence,
+): AgentEvidence {
   const code = invalidEvidenceCode(evidence, now);
   const live = evidence?.status === "live" && code === undefined;
   const liveEvidence = live ? evidence : null;
@@ -184,6 +190,7 @@ function assessEvidence(evidence: EvidenceResult | null, now: number): AgentEvid
       observationStart: liveEvidence.observationStart,
       observationEnd: liveEvidence.observationEnd,
     } : {}),
+    ...(solanaWallet ? { solanaWallet } : {}),
   };
 }
 
@@ -254,10 +261,10 @@ function deriveVerdict(
 export function runSolvencyAgent(
   inputs: LaunchInputs,
   evidence: EvidenceResult | null,
-  options: { now?: () => number } = {},
+  options: { now?: () => number; solanaWallet?: SolanaTreasuryEvidence } = {},
 ): SolvencyAgentRun {
   const now = (options.now ?? Date.now)();
-  const assessment = assessEvidence(evidence, now);
+  const assessment = assessEvidence(evidence, now, options.solanaWallet);
   const liveEvidence = assessment.quality === "live" && evidence?.status === "live" ? evidence : null;
   const effectiveInputs = liveEvidence ? { ...inputs, solPrice: liveEvidence.priceUsd } : inputs;
   const inputErrors = validateInputs(effectiveInputs);
@@ -481,13 +488,16 @@ export function runSolvencyAgent(
     : verdict === "FRAGILE"
       ? "The baseline is covered, but one or more resilience thresholds are not met."
       : "Baseline and meaningful downside remain covered within the reserve and coverage thresholds.";
-  const evidenceDetail = assessment.quality === "live"
+  const marketEvidenceDetail = assessment.quality === "live"
     ? `Live CoinGecko evidence collected ${assessment.collectedAt}; price updated ${assessment.priceUpdatedAt}; history ${assessment.observationStart?.slice(0, 10)} to ${assessment.observationEnd?.slice(0, 10)} UTC.`
     : `${assessment.source} collected ${assessment.collectedAt}${assessment.code ? `; ${ERROR_MESSAGES[assessment.code]}` : ""}.`;
+  const walletEvidenceDetail = assessment.solanaWallet
+    ? ` Verified the connected devnet address ${assessment.solanaWallet.address} and read-only SOL balance ${assessment.solanaWallet.balanceSol} SOL at ${assessment.solanaWallet.retrievedAt}; this is separate from launch proceeds.`
+    : "";
   const workflowSteps = workflow(
     "complete", "complete", "complete", "complete", "complete",
     {
-      collect: `Validated all creator inputs. ${evidenceDetail}`,
+      collect: `Validated all creator inputs. ${marketEvidenceDetail}${walletEvidenceDetail}`,
       stress: `Evaluated ${scenarios.length} scenarios, including baseline, meaningful downside and upside; calculated required sell-through for each.`,
       diagnose: `Created ${findings.length} prioritized finding${findings.length === 1 ? "" : "s"} from explicit thresholds.`,
       plan: `Protected target = $${formatNumber(policy.upfrontUsd)} + ($${formatNumber(policy.monthlyUsd)} × ${formatNumber(policy.reserveMonths)} months) = $${formatNumber(policy.protectedTargetUsd)}.`,

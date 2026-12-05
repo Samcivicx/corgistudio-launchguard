@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   calculateScenario, DEFAULT_INPUTS, formatNumber, formatRequiredPercent,
   SELL_THROUGHS, validateInputs, type LaunchInputs,
@@ -9,6 +9,8 @@ import {
   ERROR_MESSAGES, FIXTURE_SCENARIOS, isEvidenceResult, type EvidenceResult,
 } from "../lib/market-evidence";
 import { runSolvencyAgent, type SolvencyAgentRun } from "../lib/solvency-agent";
+import type { SolanaTreasuryEvidence } from "../lib/solana-evidence";
+import DevnetEvidenceClientOnly from "./DevnetEvidenceClientOnly";
 import styles from "./LaunchGuard.module.css";
 
 const fields: { key: keyof LaunchInputs; label: string; unit: string; hint?: string }[] = [
@@ -33,8 +35,12 @@ export default function LaunchGuard() {
   const [shockId, setShockId] = useState("baseline");
   const [storedAgentRun, setStoredAgentRun] = useState<{ signature: string; result: SolvencyAgentRun } | null>(null);
   const [showAllFindings, setShowAllFindings] = useState(false);
+  const [solanaWalletEvidence, setSolanaWalletEvidence] = useState<SolanaTreasuryEvidence | null>(null);
+  const handleWalletEvidenceChange = useCallback((value: SolanaTreasuryEvidence | null) => {
+    setSolanaWalletEvidence(value);
+  }, []);
 
-  const inputSignature = JSON.stringify([inputs, evidence]);
+  const inputSignature = JSON.stringify([inputs, evidence, solanaWalletEvidence]);
   const agentRun = storedAgentRun?.signature === inputSignature ? storedAgentRun.result : null;
   const previousRunInvalidated = storedAgentRun !== null && agentRun === null;
 
@@ -95,8 +101,8 @@ export default function LaunchGuard() {
   const result = valid ? calculateScenario(inputs, shock) : null;
   const runAgent = () => {
     setStoredAgentRun({
-      signature: JSON.stringify([inputs, evidence]),
-      result: runSolvencyAgent(inputs, evidence),
+      signature: inputSignature,
+      result: runSolvencyAgent(inputs, evidence, { solanaWallet: solanaWalletEvidence ?? undefined }),
     });
     setShowAllFindings(false);
   };
@@ -226,6 +232,8 @@ export default function LaunchGuard() {
           </section>
         </div>
 
+        <DevnetEvidenceClientOnly onWalletEvidenceChange={handleWalletEvidenceChange} />
+
         <section className={`${styles.panel} ${styles.agentPanel}`} aria-labelledby="agent-heading">
           <div className={styles.agentHeader}>
             <div>
@@ -352,6 +360,14 @@ export default function LaunchGuard() {
                 <p>Collected {agentRun.evidence.collectedAt}{agentRun.evidence.priceUpdatedAt ? ` · Price updated ${agentRun.evidence.priceUpdatedAt}` : ""}{agentRun.evidence.retrievedAt ? ` · Retrieved ${agentRun.evidence.retrievedAt}` : ""}</p>
                 {agentRun.evidence.observationStart && agentRun.evidence.observationEnd && <p>Historical window: {agentRun.evidence.observationStart.slice(0, 10)} to {agentRun.evidence.observationEnd.slice(0, 10)} UTC.</p>}
                 {agentRun.evidence.code && <p>{ERROR_MESSAGES[agentRun.evidence.code]}</p>}
+                {agentRun.evidence.solanaWallet && (
+                  <>
+                    <p><strong>Verified Solana devnet facts</strong> · {agentRun.evidence.solanaWallet.address}</p>
+                    <p>Read-only observed balance: {agentRun.evidence.solanaWallet.balanceSol} SOL ({agentRun.evidence.solanaWallet.balanceLamports} lamports) · Retrieved {agentRun.evidence.solanaWallet.retrievedAt}.</p>
+                    <p>Balance source: {agentRun.evidence.solanaWallet.source}.</p>
+                    <p>This current devnet wallet balance is separate from projected launch proceeds and is not future mint revenue.</p>
+                  </>
+                )}
                 <p className={styles.evidenceDisclaimer}>Fixture prices and shocks are illustrative, never CoinGecko facts. Live evidence is a provider fact; verdicts and findings are deterministic inferences; the reserve is a proposed action.</p>
               </section>
             </>

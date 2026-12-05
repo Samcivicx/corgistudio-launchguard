@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_INPUTS, type LaunchInputs } from "./scenario";
 import type { LiveEvidence } from "./market-evidence";
 import { runSolvencyAgent } from "./solvency-agent";
+import { parseSolanaAddress, type SolanaTreasuryEvidence } from "./solana-evidence";
 
 const now = Date.now();
 const liveEvidence: LiveEvidence = {
@@ -20,6 +21,14 @@ const liveEvidence: LiveEvidence = {
     { id: "p75", label: "Upper tail · P75", shock: "10" },
     { id: "p95", label: "Upper tail · P95", shock: "30" },
   ],
+};
+const solanaWallet: SolanaTreasuryEvidence = {
+  cluster: "devnet",
+  address: parseSolanaAddress("11111111111111111111111111111111"),
+  balanceLamports: "2500000000",
+  balanceSol: "2.5",
+  retrievedAt: new Date(now).toISOString(),
+  source: "Solana devnet RPC",
 };
 
 function run(overrides: Partial<LaunchInputs> = {}, evidence: LiveEvidence | null = null) {
@@ -125,6 +134,23 @@ describe("solvency policy agent", () => {
     expect(result.evidence.quality).toBe("live");
     expect(result.scenarios.find(({ role }) => role === "baseline")?.result.scenarioPrice.toString()).toBe("123.45");
     expect(result.findings.some(({ id }) => id === "fixture-evidence")).toBe(false);
+  });
+
+  it("adds optional verified wallet facts without changing projected proceeds", () => {
+    const withoutWallet = complete();
+    const withWallet = runSolvencyAgent(
+      { ...DEFAULT_INPUTS },
+      null,
+      { now: () => now, solanaWallet },
+    );
+    expect(withWallet.status).toBe("complete");
+    if (withWallet.status !== "complete") return;
+
+    expect(withWallet.evidence.solanaWallet).toEqual(solanaWallet);
+    expect(withWallet.workflow[0].detail).toContain("separate from launch proceeds");
+    expect(withWallet.policy.baselineNetProceedsUsd.eq(withoutWallet.policy.baselineNetProceedsUsd)).toBe(true);
+    expect(withWallet.policy.proposedProtectedUsdcUsd.eq(withoutWallet.policy.proposedProtectedUsdcUsd)).toBe(true);
+    expect(withoutWallet.evidence.solanaWallet).toBeUndefined();
   });
 
   it("caps protected USDC at available baseline proceeds and reports the gap", () => {

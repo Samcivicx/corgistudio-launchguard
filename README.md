@@ -10,7 +10,7 @@ The server reads `COINGECKO_API_KEY` and requests the current SOL/USD price and 
 
 The service requires at least 366 consecutive UTC daily price points spanning 365 days, with the latest point no more than three days old. For each pair exactly 30 days apart, it calculates `(end / start − 1) × 100` using decimal arithmetic. It sorts these overlapping observations and selects the nearest-rank 5th, 25th, 75th and 95th percentiles, rounding shocks to nine decimal places. A 0% baseline is always included. These are historical stress observations, **not predictions or probabilities**. CoinGecko notes historical values can be revised for up to two days.
 
-If the key is missing, the request fails, data is stale or history is insufficient, the interface visibly switches to an editable local price fixture and fixed illustrative shocks of -60%, -40%, -20%, 0% and +20%. Those values are not CoinGecko data. Live price evidence expires after ten minutes from CoinGecko's update timestamp; use **Refresh evidence** to retry. No wallet, onchain data, transaction, account or failure probability is involved. Scenario analysis, not financial advice.
+If the key is missing, the request fails, data is stale or history is insufficient, the interface visibly switches to an editable local price fixture and fixed illustrative shocks of -60%, -40%, -20%, 0% and +20%. Those values are not CoinGecko data. Live price evidence expires after ten minutes from CoinGecko's update timestamp; use **Refresh evidence** to retry. Wallet data is optional, read-only context and is excluded from all launch proceeds and solvency calculations. Scenario analysis, not financial advice.
 
 The server coalesces concurrent requests and caches successful evidence in memory for up to five minutes, or until its price expires; failures are cached for 30 seconds. This is per-process only, not a distributed rate limiter. Configure provider-level rate limiting before any public deployment.
 
@@ -20,7 +20,13 @@ The server coalesces concurrent requests and caches successful evidence in memor
 
 The verdict uses baseline solvency and expected sell-through first: either failure is **NOT READY**. A covered baseline is **FRAGILE** when the meaningful downside fails, baseline coverage is below 1.25×, or proposed reserve use exceeds 80% of baseline proceeds; otherwise it is **RESILIENT**. Meaningful downside is live P25 or the explicitly labeled -40% fixture. A live P05 shortfall is separately diagnosed as a historical lower-tail observation, never a prediction.
 
-The proposed protected target is upfront obligations plus monthly cost multiplied by reserve months. Recommended protected USDC is capped at both that target and available baseline net proceeds; the funding gap and remaining SOL are calculated from the same baseline. USDC is treated as a 1:1 USD policy value for display only. Every policy requires creator approval and is labeled **Proposed policy — no funds moved.** No wallet, swap or transaction is involved.
+The proposed protected target is upfront obligations plus monthly cost multiplied by reserve months. Recommended protected USDC is capped at both that target and available baseline net proceeds; the funding gap and remaining SOL are calculated from the same baseline. USDC is treated as a 1:1 USD policy value for display only. Every policy requires creator approval and is labeled **Proposed policy — no funds moved.** Wallet evidence is never used as projected mint revenue or treasury proceeds; no swap or transaction is involved.
+
+## Optional devnet wallet evidence
+
+The wallet panel is hard-pinned to Solana devnet and uses the Wallet Standard `standard:connect` flow only after an explicit **Connect wallet** action. It reads the connected public address and SOL balance from the official devnet RPC (`https://api.devnet.solana.com`) and shows the retrieval time and devnet Explorer link. The solvency agent records these as separate verified Solana facts only when available; the core analysis works without a wallet, and the balance never changes its projected proceeds, verdict or reserve calculations.
+
+The integration uses `@solana/kit` 8.6.0 with `@wallet-standard/app` and `@wallet-standard/features` 1.1.1. It does not create or retain wallet keys, request seed phrases, private keys or keypairs, or invoke transaction/message signing. It does not persist wallet connections or auto-connect on reload. No public RPC environment variable is needed; the endpoint is fixed to devnet.
 
 ## Method
 
