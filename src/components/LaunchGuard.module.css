@@ -69,6 +69,9 @@
 .walletFact strong { display: block; margin-top: 8px; color: #ecf7f6; font-size: 20px; overflow-wrap: anywhere; }
 .walletFact small { display: block; margin-top: 8px; color: #c2d2d6; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .walletExplorer { display: inline-block; margin-top: 15px; color: #aee9eb; font-size: 15px; text-decoration: underline; overflow-wrap: anywhere; }
+.attestation { margin-top: 20px; padding-top: 14px; border-top: 1px solid #536a73; color: #d3e2e4; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.attestation code { overflow-wrap: anywhere; }
+.attestation > button { margin: 8px 8px 0 0; }
 .workspace { display: grid; grid-template-columns: minmax(330px, .82fr) minmax(0, 1.5fr); gap: 16px; }
 .panel { min-width: 0; background: linear-gradient(145deg, #16232b 0%, #101a21 60%, #101920 100%); border: 1px solid #425660; box-shadow: 0 14px 40px #0003, inset 0 1px #ffffff08; }
 .inputPanel, .resultPanel { padding: 24px; }

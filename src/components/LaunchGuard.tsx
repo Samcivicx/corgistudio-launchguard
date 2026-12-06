@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Decimal from "decimal.js";
 import {
   calculateScenario, calculateTokenScenario, DEFAULT_INPUTS, DEFAULT_TOKEN_INPUTS,
@@ -17,7 +17,9 @@ import {
   type TokenSolvencyAgentRun,
 } from "../lib/solvency-agent";
 import type { SolanaTreasuryEvidence } from "../lib/solana-evidence";
+import type { AttestationWallet } from "../lib/devnet-attestation";
 import DevnetEvidenceClientOnly from "./DevnetEvidenceClientOnly";
+import DevnetAttestation from "./DevnetAttestation";
 import styles from "./LaunchGuard.module.css";
 
 const nftFields: { key: keyof LaunchInputs; label: string; unit: string; hint?: string }[] = [
@@ -113,9 +115,24 @@ export default function LaunchGuard() {
   const [storedAgentRun, setStoredAgentRun] = useState<{ signature: string; result: LaunchAgentRun } | null>(null);
   const [showAllFindings, setShowAllFindings] = useState(false);
   const [solanaWalletEvidence, setSolanaWalletEvidence] = useState<SolanaTreasuryEvidence | null>(null);
-  const handleWalletEvidenceChange = useCallback((value: SolanaTreasuryEvidence | null) => {
-    setSolanaWalletEvidence(value);
+  const [attestationWallet, setAttestationWallet] = useState<AttestationWallet | null>(null);
+  const [walletRevision, setWalletRevision] = useState(0);
+  const [runRevision, setRunRevision] = useState(0);
+  const [approvalRevision, setApprovalRevision] = useState(0);
+  const attestationOperation = useRef<AbortController | null>(null);
+  const invalidateAttestation = useCallback(() => {
+    attestationOperation.current?.abort();
+    setApprovalRevision((revision) => revision + 1);
   }, []);
+  const handleWalletConnectionChange = useCallback((value: AttestationWallet | null) => {
+    invalidateAttestation();
+    setAttestationWallet(value);
+    setWalletRevision((revision) => revision + 1);
+  }, [invalidateAttestation]);
+  const handleWalletEvidenceChange = useCallback((value: SolanaTreasuryEvidence | null) => {
+    invalidateAttestation();
+    setSolanaWalletEvidence(value);
+  }, [invalidateAttestation]);
 
   const inputSignature = JSON.stringify([
     mode,
@@ -137,6 +154,7 @@ export default function LaunchGuard() {
         const response = await fetch("/api/evidence", { signal: controller.signal, cache: "no-store" });
         const data: unknown = await response.json();
         if (!active) return;
+        invalidateAttestation();
         if (!isEvidenceResult(data) || (data.status === "live" && !response.ok)) {
           setEvidence({ status: "unavailable", code: "MALFORMED_DATA" });
           return;
@@ -151,25 +169,29 @@ export default function LaunchGuard() {
         }
         setEvidence(data);
       } catch {
-        if (active) setEvidence({ status: "unavailable", code: timedOut ? "TIMEOUT" : "UPSTREAM_UNAVAILABLE" });
+        if (active) {
+          invalidateAttestation();
+          setEvidence({ status: "unavailable", code: timedOut ? "TIMEOUT" : "UPSTREAM_UNAVAILABLE" });
+        }
       } finally {
         clearTimeout(timer);
       }
     }
     void loadEvidence();
     return () => { active = false; clearTimeout(timer); controller.abort(); };
-  }, [refresh]);
+  }, [refresh, invalidateAttestation]);
 
   useEffect(() => {
     if (evidence?.status !== "live") return;
     const delay = Math.max(0, Date.parse(evidence.priceUpdatedAt) + 600_000 - Date.now());
     const timer = setTimeout(() => {
+      invalidateAttestation();
       setInputs((previous) => ({ ...previous, solPrice: DEFAULT_INPUTS.solPrice }));
       setShockId("baseline");
       setEvidence({ status: "unavailable", code: "STALE_DATA" });
     }, delay);
     return () => clearTimeout(timer);
-  }, [evidence]);
+  }, [evidence, invalidateAttestation]);
 
   const live = evidence?.status === "live";
   const scenarios = live ? evidence.scenarios : FIXTURE_SCENARIOS;
@@ -190,11 +212,14 @@ export default function LaunchGuard() {
     : null;
   const selectMode = (nextMode: "nft" | "token") => {
     if (nextMode === mode) return;
+    invalidateAttestation();
     setMode(nextMode);
     setModeRevision((revision) => revision + 1);
     setShowAllFindings(false);
   };
   const runAgent = () => {
+    invalidateAttestation();
+    setRunRevision((revision) => revision + 1);
     setStoredAgentRun({
       signature: inputSignature,
       result: mode === "nft"
@@ -249,6 +274,7 @@ export default function LaunchGuard() {
             <a href="https://www.coingecko.com/en/coins/solana" target="_blank" rel="noreferrer">{live ? `Data provided by ${evidence.source} ↗` : "CoinGecko API information ↗"}</a>
           </div>
           <button type="button" onClick={() => {
+            invalidateAttestation();
             setInputs((previous) => ({ ...previous, solPrice: DEFAULT_INPUTS.solPrice }));
             setShockId("baseline");
             setEvidence(null);
@@ -300,7 +326,7 @@ export default function LaunchGuard() {
                       inputMode={field.key === "supply" || field.key === "feeBps" ? "numeric" : "decimal"}
                       readOnly={field.key === "solPrice" && live}
                       evidenceLabel={field.key === "solPrice" ? dataLabel : undefined}
-                      onChange={(value) => setInputs((previous) => ({ ...previous, [field.key]: value }))}
+                      onChange={(value) => { invalidateAttestation(); setInputs((previous) => ({ ...previous, [field.key]: value })); }}
                     />
                   ))
                 : tokenFields.map((field) => (
@@ -315,7 +341,7 @@ export default function LaunchGuard() {
                       inputMode={field.key === "platformFeeBps" ? "numeric" : "decimal"}
                       readOnly={field.key === "solPrice" && live}
                       evidenceLabel={field.key === "solPrice" ? dataLabel : undefined}
-                      onChange={(value) => setTokenInputs((previous) => ({ ...previous, [field.key]: value }))}
+                      onChange={(value) => { invalidateAttestation(); setTokenInputs((previous) => ({ ...previous, [field.key]: value })); }}
                     />
                   ))}
             </form>
@@ -394,7 +420,7 @@ export default function LaunchGuard() {
           </section>
         </div>
 
-        <DevnetEvidenceClientOnly onWalletEvidenceChange={handleWalletEvidenceChange} />
+        <DevnetEvidenceClientOnly onWalletEvidenceChange={handleWalletEvidenceChange} onWalletConnectionChange={handleWalletConnectionChange} />
 
         <section className={`${styles.panel} ${styles.agentPanel}`} aria-labelledby="agent-heading">
           <div className={styles.agentHeader}>
@@ -524,7 +550,7 @@ export default function LaunchGuard() {
                           <div><dt>Funding gap</dt><dd>${formatNumber(agentRun.policy.fundingGapUsd)}</dd></div>
                           <div><dt>Operating reserve share of available treasury</dt><dd>{agentRun.policy.reservePercentage === null ? "N/A — no available treasury" : `${formatNumber(agentRun.policy.reservePercentage)}%`}</dd></div>
                         </dl>
-                        <p className={styles.policyFoot}>The operating reserve is capped at available treasury after the planned liquidity reserve and at the protected target. Creator review is required; no token, swap or transaction is involved.</p>
+                        <p className={styles.policyFoot}>The operating reserve is capped at available treasury after the planned liquidity reserve and at the protected target. Creator review is required; the calculation executes no token action, swap or transaction.</p>
                       </>
                     ) : (
                       <>
@@ -539,9 +565,10 @@ export default function LaunchGuard() {
                           <div><dt>Remaining SOL after proposed protection</dt><dd>{formatSol(agentRun.policy.remainingSol)} SOL</dd></div>
                           <div><dt>Remaining value at baseline price</dt><dd>${formatNumber(agentRun.policy.remainingValueUsd)}</dd></div>
                         </dl>
-                        <p className={styles.policyFoot}>The proposed USDC protection is capped at available baseline proceeds and the protected target. Creator approval is required; no swap or transaction has been executed.</p>
+                        <p className={styles.policyFoot}>The proposed USDC protection is capped at available baseline proceeds and the protected target. Creator approval is required; the calculation executes no swap or transaction.</p>
                       </>
                     )}
+                    <DevnetAttestation key={`${runRevision}-${walletRevision}-${approvalRevision}`} run={agentRun} connection={attestationWallet} operationRef={attestationOperation} />
                   </section>
                   <details className={styles.whyVerdict}>
                     <summary>Why this verdict?</summary>
@@ -597,7 +624,7 @@ export default function LaunchGuard() {
                       const scenario = calculateScenario(inputs, item.shock, sell);
                       const covered = scenario.surplusUsd.gte(0);
                       const selected = item.id === selectedScenario.id && inputs.sellThrough === sell;
-                      return <td key={item.id}><button type="button" aria-label={`Select ${sell}% sell-through and ${formatShock(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { setInputs((previous) => ({ ...previous, sellThrough: sell })); setShockId(item.id); }}>
+                      return <td key={item.id}><button type="button" aria-label={`Select ${sell}% sell-through and ${formatShock(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { invalidateAttestation(); setInputs((previous) => ({ ...previous, sellThrough: sell })); setShockId(item.id); }}>
                         <span>{covered ? "COVERED" : "SHORTFALL"}</span><strong>{formatSignedUsd(scenario.surplusUsd)}</strong>
                       </button></td>;
                     })}
@@ -615,7 +642,7 @@ export default function LaunchGuard() {
                       const scenario = calculateTokenScenario(effectiveTokenInputs, item.shock, completion);
                       const covered = scenario.surplusUsd.gte(0);
                       const selected = item.id === selectedScenario.id && tokenInputs.expectedSoldPercent === completion;
-                      return <td key={item.id}><button type="button" aria-label={`Select ${completion}% token sale completion and ${formatShock(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { setTokenInputs((previous) => ({ ...previous, expectedSoldPercent: completion })); setShockId(item.id); }}>
+                      return <td key={item.id}><button type="button" aria-label={`Select ${completion}% token sale completion and ${formatShock(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { invalidateAttestation(); setTokenInputs((previous) => ({ ...previous, expectedSoldPercent: completion })); setShockId(item.id); }}>
                         <span>{covered ? "COVERED" : "SHORTFALL"}</span><strong>{formatSignedUsd(scenario.surplusUsd)}</strong>
                       </button></td>;
                     })}

@@ -9,9 +9,10 @@ import {
   type StandardDisconnectFeature,
   type StandardEventsFeature,
 } from "@wallet-standard/features";
-import type { Wallet } from "@wallet-standard/base";
-import { useEffect, useMemo, useState } from "react";
+import type { Wallet, WalletAccount } from "@wallet-standard/base";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatSolLamports } from "../lib/scenario";
+import type { AttestationWallet } from "../lib/devnet-attestation";
 import {
   fetchDevnetBalance,
   formatSolBalance,
@@ -32,6 +33,7 @@ type WalletWithEvents = Wallet & {
 };
 type ConnectedWallet = {
   wallet: WalletWithConnect;
+  account: WalletAccount;
   address: ReturnType<typeof parseSolanaAddress>;
 };
 type BalanceState =
@@ -73,13 +75,15 @@ async function connectWallet(wallet: WalletWithConnect): Promise<ConnectedWallet
   const result = await wallet.features[StandardConnect].connect();
   const account = result.accounts.find(({ chains }) => chains.includes(SOLANA_DEVNET_CHAIN));
   if (!account) throw new Error("No devnet account was returned.");
-  return { wallet, address: parseSolanaAddress(account.address) };
+  return { wallet, account, address: parseSolanaAddress(account.address) };
 }
 
 export default function DevnetEvidencePanel({
   onWalletEvidenceChange,
+  onWalletConnectionChange,
 }: {
   onWalletEvidenceChange: (evidence: SolanaTreasuryEvidence | null) => void;
+  onWalletConnectionChange?: (connection: AttestationWallet | null) => void;
 }) {
   const [wallets, setWallets] = useState<WalletWithConnect[]>(
     () => getWallets().get().filter(isDevnetWallet),
@@ -92,6 +96,11 @@ export default function DevnetEvidencePanel({
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState("");
   const [balanceRefresh, setBalanceRefresh] = useState(0);
+
+  const updateConnection = useCallback((value: ConnectedWallet | null) => {
+    onWalletConnectionChange?.(value);
+    setConnected(value);
+  }, [onWalletConnectionChange]);
 
   useEffect(() => {
     const registry = getWallets();
@@ -152,32 +161,36 @@ export default function DevnetEvidencePanel({
   useEffect(() => {
     if (!connected) return;
     const { wallet, address: connectedAddress } = connected;
-    const clearIfDisconnected = (accounts: Wallet["accounts"]) => {
-      if (!accounts.some((account) =>
-        account.address === connectedAddress && account.chains.includes(SOLANA_DEVNET_CHAIN))) {
-        setConnected(null);
+    const clearIfDisconnected = (accounts: Wallet["accounts"], changed = false) => {
+      const account = accounts.find((item) =>
+        item.address === connectedAddress && item.chains.includes(SOLANA_DEVNET_CHAIN));
+      if (!account) {
+        updateConnection(null);
         setBalance({ status: "idle" });
         setConnectionError(null);
         setCopyStatus("");
+      } else if (changed || account !== connected.account) {
+        updateConnection({ ...connected, account });
       }
     };
 
     if (hasEvents(wallet)) {
-      return wallet.features[StandardEvents].on("change", ({ accounts, chains }) => {
+      return wallet.features[StandardEvents].on("change", ({ accounts, chains, features }) => {
         if (chains && !chains.includes(SOLANA_DEVNET_CHAIN)) {
-          setConnected(null);
+          updateConnection(null);
           setBalance({ status: "idle" });
           setConnectionError(null);
           setCopyStatus("");
           return;
         }
-        if (accounts) clearIfDisconnected(accounts);
+        if (accounts) clearIfDisconnected(accounts, true);
+        else if (chains || features) updateConnection({ ...connected });
       });
     }
 
     const interval = setInterval(() => clearIfDisconnected(wallet.accounts), 2_000);
     return () => clearInterval(interval);
-  }, [connected]);
+  }, [connected, updateConnection]);
 
   const connect = async (wallet: WalletWithConnect) => {
     setConnecting(true);
@@ -186,7 +199,7 @@ export default function DevnetEvidencePanel({
     try {
       const nextConnection = await connectWallet(wallet);
       setBalance({ status: "idle" });
-      setConnected(nextConnection);
+      updateConnection(nextConnection);
       setPickerOpen(false);
     } catch (error) {
       setConnectionError(connectionErrorMessage(error));
@@ -199,14 +212,16 @@ export default function DevnetEvidencePanel({
     if (!connected) return;
     setDisconnecting(true);
     setConnectionError(null);
+    onWalletConnectionChange?.(null);
     try {
       if (hasDisconnect(connected.wallet)) {
         await connected.wallet.features[StandardDisconnect].disconnect();
       }
-      setConnected(null);
+      updateConnection(null);
       setBalance({ status: "idle" });
       setCopyStatus("");
     } catch {
+      onWalletConnectionChange?.(connected);
       setConnectionError("Wallet disconnect failed. The wallet may still be connected.");
     } finally {
       setDisconnecting(false);
