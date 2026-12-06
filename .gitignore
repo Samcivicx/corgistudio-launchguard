@@ -58,3 +58,7 @@ id_ed25519
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.vercel
+.env*
+!.env.example
