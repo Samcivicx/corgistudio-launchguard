@@ -100,6 +100,18 @@ describe("Solana devnet wallet evidence", () => {
     expect(screen.getByText("1111…1111")).toBeTruthy();
   });
 
+  it("rounds the displayed SOL balance without changing wallet evidence", async () => {
+    fetchBalanceMock.mockResolvedValue(BigInt(1_234_567_890));
+    const onWalletEvidenceChange = vi.fn();
+    registerWallet();
+    render(<DevnetEvidencePanel onWalletEvidenceChange={onWalletEvidenceChange} />);
+    await startConnect();
+    expect(await screen.findByText("1.2346 SOL")).toBeTruthy();
+    await waitFor(() => expect(onWalletEvidenceChange).toHaveBeenCalledWith(
+      expect.objectContaining({ balanceSol: "1.23457", balanceLamports: "1234567890" }),
+    ));
+  });
+
   it("does not restore a wallet connection after the component reloads", async () => {
     registerWallet();
     const firstRender = renderPanel();

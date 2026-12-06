@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Decimal from "decimal.js";
 import {
   calculateScenario, calculateTokenScenario, DEFAULT_INPUTS, DEFAULT_TOKEN_INPUTS,
-  formatNumber, formatRequiredPercent, SELL_THROUGHS, validateInputs,
+  formatNumber, formatRequiredPercent, formatShock, formatSignedUsd, formatSol, formatSolLamports, SELL_THROUGHS, validateInputs,
   validateTokenInputs, type LaunchInputs, type TokenLaunchInputs,
 } from "../lib/scenario";
 import {
@@ -44,10 +45,6 @@ const tokenFields: { key: keyof TokenLaunchInputs; label: string; unit: string; 
 
 type LaunchAgentRun = SolvencyAgentRun | TokenSolvencyAgentRun;
 
-function shockLabel(shock: string) {
-  return `${!shock.startsWith("-") && shock !== "0" ? "+" : ""}${shock}%`;
-}
-
 function requiredSaleLabel(result: ReturnType<typeof calculateTokenScenario>): string {
   return result.requiredSaleCompletion.status === "available"
     ? formatRequiredPercent(result.requiredSaleCompletion.percentage)
@@ -77,6 +74,10 @@ function LaunchField({
   evidenceLabel?: string;
   onChange: (value: string) => void;
 }) {
+  const [focused, setFocused] = useState(false);
+  const displayedValue = id === "solPrice" && !error && (readOnly || !focused)
+    ? formatNumber(new Decimal(value))
+    : value;
   return (
     <div className={styles.field}>
       <label htmlFor={id}>{readOnly ? "Live SOL / USD price" : label} {hint && <span>{hint}</span>}</label>
@@ -85,10 +86,12 @@ function LaunchField({
           id={id}
           type="text"
           inputMode={inputMode}
-          value={value}
+          value={displayedValue}
           readOnly={readOnly}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-error` : undefined}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChange={(event) => onChange(event.target.value)}
         />
         <span>{unit}</span>
@@ -172,7 +175,7 @@ export default function LaunchGuard() {
   const scenarios = live ? evidence.scenarios : FIXTURE_SCENARIOS;
   const selectedScenario = scenarios.find((item) => item.id === shockId) ?? scenarios.find((item) => item.id === "baseline")!;
   const shock = selectedScenario.shock;
-  const dataLabel = live ? "Live CoinGecko evidence" : evidence === null
+  const dataLabel = live ? `Live ${evidence.source} evidence` : evidence === null
     ? "Checking live evidence — illustrative fixture"
     : "Live evidence unavailable — illustrative fixture";
   const statusLabel = live ? "LIVE COINGECKO" : evidence === null ? "CHECKING LIVE DATA" : "FIXTURE / LIVE UNAVAILABLE";
@@ -237,13 +240,13 @@ export default function LaunchGuard() {
           <div>
             <strong>{dataLabel}</strong>
             {live ? (
-              <p>Live SOL/USD: ${evidence.priceUsd} · Retrieved {evidence.retrievedAt} · Price updated {evidence.priceUpdatedAt}</p>
+              <p>Live SOL/USD: ${formatNumber(new Decimal(evidence.priceUsd))} · Retrieved {evidence.retrievedAt} · Price updated {evidence.priceUpdatedAt}</p>
             ) : (
               <p>{evidence === null ? "Fetching market evidence; the price and stress scenarios below are local fixtures." : ERROR_MESSAGES[evidence.code]}</p>
             )}
             {live && <p>Historical daily window: {evidence.observationStart.slice(0, 10)} to {evidence.observationEnd.slice(0, 10)} UTC · {evidence.dailyPoints} daily prices · {evidence.observationCount} rolling observations</p>}
             {!live && <p>Using editable fixture price and fixed illustrative shocks, not CoinGecko data.</p>}
-            <a href="https://www.coingecko.com/en/coins/solana" target="_blank" rel="noreferrer">{live ? "Data provided by CoinGecko API ↗" : "CoinGecko API information ↗"}</a>
+            <a href="https://www.coingecko.com/en/coins/solana" target="_blank" rel="noreferrer">{live ? `Data provided by ${evidence.source} ↗` : "CoinGecko API information ↗"}</a>
           </div>
           <button type="button" onClick={() => {
             setInputs((previous) => ({ ...previous, solPrice: DEFAULT_INPUTS.solPrice }));
@@ -328,7 +331,7 @@ export default function LaunchGuard() {
             <div className={styles.shockSelector} role="group" aria-label="SOL price shock">
               <span>SOL PRICE CHANGE</span>
               <div>{scenarios.map((item) => (
-                <button key={item.id} type="button" aria-label={`${item.label}: ${shockLabel(item.shock)}`} aria-pressed={selectedScenario.id === item.id} className={selectedScenario.id === item.id ? styles.activeShock : ""} onClick={() => setShockId(item.id)}>{live && item.id !== "baseline" ? `${item.label.split(" · ")[1]} ` : ""}{shockLabel(item.shock)}</button>
+                <button key={item.id} type="button" aria-label={`${item.label}: ${formatShock(item.shock)}`} aria-pressed={selectedScenario.id === item.id} className={selectedScenario.id === item.id ? styles.activeShock : ""} onClick={() => setShockId(item.id)}>{live && item.id !== "baseline" ? `${item.label.split(" · ")[1]} ` : ""}{formatShock(item.shock)}</button>
               ))}</div>
             </div>
             <div className={styles.resultBody} aria-live="polite">
@@ -336,11 +339,11 @@ export default function LaunchGuard() {
                 <>
                   <div className={styles.resultTopline}>
                     <span className={nftResult.surplusUsd.gte(0) ? styles.solventBadge : styles.shortfallBadge}><span /> {nftResult.surplusUsd.gte(0) ? "OBLIGATIONS COVERED" : "FUNDING SHORTFALL"}</span>
-                    <span>{inputs.sellThrough}% SOLD / {shockLabel(shock)} SOL · {selectedScenario.label}</span>
+                    <span>{inputs.sellThrough}% SOLD / {formatShock(shock)} SOL · {selectedScenario.label}</span>
                   </div>
                   <div className={styles.resultLabel}>{nftResult.surplusUsd.gte(0) ? "Projected surplus" : "Projected shortfall"}</div>
                   <div className={`${styles.bigNumber} ${nftResult.surplusUsd.isNegative() ? styles.negative : ""}`}>
-                    {nftResult.surplusUsd.isNegative() ? "−" : "+"}${formatNumber(nftResult.surplusUsd.abs())}
+                    {formatSignedUsd(nftResult.surplusUsd)}
                   </div>
                   <p className={styles.resultExplanation}>Treasury value after platform fees, less upfront obligations and your desired operating reserve.</p>
                   <div className={styles.metricGrid}>
@@ -359,16 +362,16 @@ export default function LaunchGuard() {
                 <>
                   <div className={styles.resultTopline}>
                     <span className={tokenResult.surplusUsd.gte(0) ? styles.solventBadge : styles.shortfallBadge}><span /> {tokenResult.surplusUsd.gte(0) ? "OBLIGATIONS COVERED" : "FUNDING SHORTFALL"}</span>
-                    <span>{tokenInputs.expectedSoldPercent}% SALE COMPLETION / {shockLabel(shock)} SOL · {selectedScenario.label}</span>
+                    <span>{tokenInputs.expectedSoldPercent}% SALE COMPLETION / {formatShock(shock)} SOL · {selectedScenario.label}</span>
                   </div>
                   <div className={styles.resultLabel}>{tokenResult.surplusUsd.gte(0) ? "Projected surplus after liquidity reserve" : "Projected shortfall after liquidity reserve"}</div>
                   <div className={`${styles.bigNumber} ${tokenResult.surplusUsd.isNegative() ? styles.negative : ""}`}>
-                    {tokenResult.surplusUsd.isNegative() ? "−" : "+"}${formatNumber(tokenResult.surplusUsd.abs())}
+                    {formatSignedUsd(tokenResult.surplusUsd)}
                   </div>
                   <p className={styles.resultExplanation}>Available treasury after platform fees and the planned liquidity reserve, less upfront obligations and the desired operating reserve.</p>
                   <div className={styles.metricGrid}>
                     <div><span>TOKENS SOLD</span><strong>{formatNumber(tokenResult.tokensSold)}</strong><small>Of {tokenInputs.publicSaleAllocation} offered for sale</small></div>
-                    <div><span>GROSS / NET SOL</span><strong>{formatNumber(tokenResult.grossSol, 4)} / {formatNumber(tokenResult.netSol, 4)}</strong><small>After the {tokenInputs.platformFeeBps} bps platform fee</small></div>
+                    <div><span>GROSS / NET SOL</span><strong>{formatSol(tokenResult.grossSol)} / {formatSol(tokenResult.netSol)}</strong><small>After the {tokenInputs.platformFeeBps} bps platform fee</small></div>
                     <div><span>TREASURY BEFORE LIQUIDITY</span><strong>${formatNumber(tokenResult.grossTreasuryUsd)}</strong><small>Net SOL × scenario SOL/USD</small></div>
                     <div><span>PLANNED LIQUIDITY RESERVE</span><strong>${formatNumber(tokenResult.liquidityReserveUsd)}</strong><small>{tokenInputs.liquidityReservePercent}% of treasury before liquidity</small></div>
                     <div><span>AVAILABLE TREASURY</span><strong>${formatNumber(tokenResult.availableTreasuryUsd)}</strong><small>After planned liquidity reserve</small></div>
@@ -411,7 +414,9 @@ export default function LaunchGuard() {
                     <span className={styles.workflowIndex}>{String(index + 1).padStart(2, "0")}</span>
                     <strong>{step.id.toUpperCase()}</strong>
                     <span className={styles.workflowStatus}>{step.status === "complete" ? "Complete" : step.status === "blocked" ? "Blocked" : "Not run"}</span>
-                    <p>{step.detail}</p>
+                    <p>{agentRun.evidence.solanaWallet
+                      ? step.detail.replace(`${agentRun.evidence.solanaWallet.balanceSol} SOL`, `${formatSolLamports(agentRun.evidence.solanaWallet.balanceLamports)} SOL`)
+                      : step.detail}</p>
                   </li>
                 ))}
               </ol>
@@ -443,7 +448,7 @@ export default function LaunchGuard() {
                                 <h4>{finding.title}</h4>
                               </div>
                               <span className={styles.findingKind}>{finding.kind}</span>
-                              <p>{finding.evidence}</p>
+                              <p>{scenarios.reduce((text, item) => text.replaceAll(`(${item.shock}%)`, `(${formatShock(item.shock)})`), finding.evidence)}</p>
                               <p className={styles.calculationRef}><strong>Calculation:</strong> {finding.calculation}</p>
                               <a href={`#${finding.reference}`}>Inspect evidence or formula</a>
                             </li>
@@ -477,10 +482,10 @@ export default function LaunchGuard() {
                         <tbody>{agentRun.scenarios.map((scenario) => (
                           <tr key={scenario.id}>
                             <th scope="row">{scenario.label}</th>
-                            <td>{scenario.role} · {shockLabel(scenario.shock)}</td>
+                            <td>{scenario.role} · {formatShock(scenario.shock)}</td>
                             <td>${formatNumber(scenario.result.availableTreasuryUsd)}</td>
                             <td>{requiredSaleLabel(scenario.result)}</td>
-                            <td>{scenario.result.surplusUsd.isNegative() ? "−" : "+"}${formatNumber(scenario.result.surplusUsd.abs())}</td>
+                            <td>{formatSignedUsd(scenario.result.surplusUsd)}</td>
                             <td>{scenario.result.surplusUsd.isNegative() ? "Shortfall" : "Covered"}</td>
                           </tr>
                         ))}</tbody>
@@ -491,10 +496,10 @@ export default function LaunchGuard() {
                         <tbody>{agentRun.scenarios.map((scenario) => (
                           <tr key={scenario.id}>
                             <th scope="row">{scenario.label}</th>
-                            <td>{scenario.role} · {shockLabel(scenario.shock)}</td>
+                            <td>{scenario.role} · {formatShock(scenario.shock)}</td>
                             <td>${formatNumber(scenario.result.treasuryUsd)}</td>
                             <td>{scenario.result.requiredSellThrough === null ? "Not achievable" : formatRequiredPercent(scenario.result.requiredSellThrough)}</td>
-                            <td>{scenario.result.surplusUsd.isNegative() ? "−" : "+"}${formatNumber(scenario.result.surplusUsd.abs())}</td>
+                            <td>{formatSignedUsd(scenario.result.surplusUsd)}</td>
                             <td>{scenario.result.surplusUsd.isNegative() ? "Shortfall" : "Covered"}</td>
                           </tr>
                         ))}</tbody>
@@ -529,9 +534,9 @@ export default function LaunchGuard() {
                           <div><dt>Recommended protected USDC</dt><dd>${formatNumber(agentRun.policy.proposedProtectedUsdcUsd)}</dd></div>
                           <div><dt>Funding gap</dt><dd>${formatNumber(agentRun.policy.fundingGapUsd)}</dd></div>
                           <div><dt>Reserve share of baseline proceeds</dt><dd>{agentRun.policy.reservePercentage === null ? "N/A — no available proceeds" : `${formatNumber(agentRun.policy.reservePercentage)}%`}</dd></div>
-                          <div><dt>Net SOL before protection</dt><dd>{formatNumber(agentRun.policy.netSolBeforeProtection, 9)} SOL</dd></div>
-                          <div><dt>SOL represented by proposed reserve</dt><dd>{formatNumber(agentRun.policy.protectedSol, 9)} SOL</dd></div>
-                          <div><dt>Remaining SOL after proposed protection</dt><dd>{formatNumber(agentRun.policy.remainingSol, 9)} SOL</dd></div>
+                          <div><dt>Net SOL before protection</dt><dd>{formatSol(agentRun.policy.netSolBeforeProtection)} SOL</dd></div>
+                          <div><dt>SOL represented by proposed reserve</dt><dd>{formatSol(agentRun.policy.protectedSol)} SOL</dd></div>
+                          <div><dt>Remaining SOL after proposed protection</dt><dd>{formatSol(agentRun.policy.remainingSol)} SOL</dd></div>
                           <div><dt>Remaining value at baseline price</dt><dd>${formatNumber(agentRun.policy.remainingValueUsd)}</dd></div>
                         </dl>
                         <p className={styles.policyFoot}>The proposed USDC protection is capped at available baseline proceeds and the protected target. Creator approval is required; no swap or transaction has been executed.</p>
@@ -559,7 +564,7 @@ export default function LaunchGuard() {
                 {agentRun.evidence.solanaWallet && (
                   <>
                     <p><strong>Verified Solana devnet facts</strong> · {agentRun.evidence.solanaWallet.address}</p>
-                    <p>Read-only observed balance: {agentRun.evidence.solanaWallet.balanceSol} SOL ({agentRun.evidence.solanaWallet.balanceLamports} lamports) · Retrieved {agentRun.evidence.solanaWallet.retrievedAt}.</p>
+                    <p>Read-only observed balance: {formatSolLamports(agentRun.evidence.solanaWallet.balanceLamports)} SOL ({agentRun.evidence.solanaWallet.balanceLamports} lamports) · Retrieved {agentRun.evidence.solanaWallet.retrievedAt}.</p>
                     <p>Balance source: {agentRun.evidence.solanaWallet.source}.</p>
                     <p>This current devnet wallet balance is separate from projected launch proceeds and is not future mint revenue.</p>
                   </>
@@ -584,7 +589,7 @@ export default function LaunchGuard() {
                 <table className={styles.matrix}>
                   <thead><tr><th scope="col">SELL-THROUGH<br /><small>VS. SOL PRICE</small></th>{scenarios.map((item) => {
                     const scenario = calculateScenario(inputs, item.shock);
-                    return <th scope="col" key={item.id}><strong>{shockLabel(item.shock)}</strong><small>{item.label}</small><small>${formatNumber(scenario.scenarioPrice)} / SOL</small><small>Required: {scenario.requiredSellThrough === null ? "N/A" : formatRequiredPercent(scenario.requiredSellThrough)}</small></th>;
+                    return <th scope="col" key={item.id}><strong>{formatShock(item.shock)}</strong><small>{item.label}</small><small>${formatNumber(scenario.scenarioPrice)} / SOL</small><small>Required: {scenario.requiredSellThrough === null ? "N/A" : formatRequiredPercent(scenario.requiredSellThrough)}</small></th>;
                   })}</tr></thead>
                   <tbody>{SELL_THROUGHS.map((sell) => <tr key={sell}>
                     <th scope="row"><strong>{sell}%</strong><small>SELL-THROUGH</small></th>
@@ -592,8 +597,8 @@ export default function LaunchGuard() {
                       const scenario = calculateScenario(inputs, item.shock, sell);
                       const covered = scenario.surplusUsd.gte(0);
                       const selected = item.id === selectedScenario.id && inputs.sellThrough === sell;
-                      return <td key={item.id}><button type="button" aria-label={`Select ${sell}% sell-through and ${shockLabel(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { setInputs((previous) => ({ ...previous, sellThrough: sell })); setShockId(item.id); }}>
-                        <span>{covered ? "COVERED" : "SHORTFALL"}</span><strong>{covered ? "+" : "−"}${formatNumber(scenario.surplusUsd.abs(), 0)}</strong>
+                      return <td key={item.id}><button type="button" aria-label={`Select ${sell}% sell-through and ${formatShock(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { setInputs((previous) => ({ ...previous, sellThrough: sell })); setShockId(item.id); }}>
+                        <span>{covered ? "COVERED" : "SHORTFALL"}</span><strong>{formatSignedUsd(scenario.surplusUsd)}</strong>
                       </button></td>;
                     })}
                   </tr>)}</tbody>
@@ -602,7 +607,7 @@ export default function LaunchGuard() {
                 <table className={styles.matrix}>
                   <thead><tr><th scope="col">SALE COMPLETION<br /><small>VS. SOL PRICE</small></th>{scenarios.map((item) => {
                     const scenario = calculateTokenScenario(effectiveTokenInputs, item.shock, "100");
-                    return <th scope="col" key={item.id}><strong>{shockLabel(item.shock)}</strong><small>{item.label}</small><small>${formatNumber(scenario.scenarioPrice)} / SOL</small><small>Required: {requiredSaleLabel(scenario)}</small></th>;
+                    return <th scope="col" key={item.id}><strong>{formatShock(item.shock)}</strong><small>{item.label}</small><small>${formatNumber(scenario.scenarioPrice)} / SOL</small><small>Required: {requiredSaleLabel(scenario)}</small></th>;
                   })}</tr></thead>
                   <tbody>{SELL_THROUGHS.map((completion) => <tr key={completion}>
                     <th scope="row"><strong>{completion}%</strong><small>SALE COMPLETION</small></th>
@@ -610,8 +615,8 @@ export default function LaunchGuard() {
                       const scenario = calculateTokenScenario(effectiveTokenInputs, item.shock, completion);
                       const covered = scenario.surplusUsd.gte(0);
                       const selected = item.id === selectedScenario.id && tokenInputs.expectedSoldPercent === completion;
-                      return <td key={item.id}><button type="button" aria-label={`Select ${completion}% token sale completion and ${shockLabel(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { setTokenInputs((previous) => ({ ...previous, expectedSoldPercent: completion })); setShockId(item.id); }}>
-                        <span>{covered ? "COVERED" : "SHORTFALL"}</span><strong>{covered ? "+" : "−"}${formatNumber(scenario.surplusUsd.abs(), 0)}</strong>
+                      return <td key={item.id}><button type="button" aria-label={`Select ${completion}% token sale completion and ${formatShock(item.shock)} SOL price: ${covered ? "covered" : "shortfall"}`} aria-pressed={selected} className={`${styles.matrixCell} ${covered ? styles.matrixCovered : styles.matrixShort} ${selected ? styles.matrixSelected : ""}`} onClick={() => { setTokenInputs((previous) => ({ ...previous, expectedSoldPercent: completion })); setShockId(item.id); }}>
+                        <span>{covered ? "COVERED" : "SHORTFALL"}</span><strong>{formatSignedUsd(scenario.surplusUsd)}</strong>
                       </button></td>;
                     })}
                   </tr>)}</tbody>
@@ -625,7 +630,7 @@ export default function LaunchGuard() {
         </section>
 
         <section className={`${styles.panel} ${styles.evidence}`} aria-labelledby="evidence-heading">
-          <div><span className={styles.sectionNumber}>05 / METHODOLOGY</span><h2 id="evidence-heading">The math behind the model</h2><p>Transparent inputs. Deterministic outputs. No probability of failure is estimated.</p><div className={styles.evidenceFixture}>{dataLabel}<small>{live ? "Historical stress observations, not predictions or probabilities. For each pair of daily prices exactly 30 days apart, calculate (end / start − 1) × 100. Sort the changes and select nearest-rank P05, P25, P75 and P95; baseline is 0%. Percentile shocks are rounded to nine decimal places." : "These fixed illustrative shocks and the editable fixture price are not historical CoinGecko data."}</small><ul>{scenarios.map((item) => <li key={item.id}>{item.label}: {shockLabel(item.shock)}{live && item.id !== "baseline" ? " · nearest-rank 30-day change" : item.id === "baseline" ? " · unchanged price" : " · fixed fixture"}</li>)}</ul></div></div>
+          <div><span className={styles.sectionNumber}>05 / METHODOLOGY</span><h2 id="evidence-heading">The math behind the model</h2><p>Transparent inputs. Deterministic outputs. No probability of failure is estimated.</p><div className={styles.evidenceFixture}>{dataLabel}<small>{live ? "Historical stress observations, not predictions or probabilities. For each pair of daily prices exactly 30 days apart, calculate (end / start − 1) × 100. Sort the changes and select nearest-rank P05, P25, P75 and P95; baseline is 0%. Percentile shocks are calculated to nine decimal places and displayed to two." : "These fixed illustrative shocks and the editable fixture price are not historical CoinGecko data."}</small><ul>{scenarios.map((item) => <li key={item.id}>{item.label}: {formatShock(item.shock)}{live && item.id !== "baseline" ? " · nearest-rank 30-day change" : item.id === "baseline" ? " · unchanged price" : " · fixed fixture"}</li>)}</ul></div></div>
           <div className={styles.formulas}>
             {mode === "nft" ? (
               <>

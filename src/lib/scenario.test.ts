@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import Decimal from "decimal.js";
 import {
   calculateScenario, calculateTokenScenario, DEFAULT_INPUTS, DEFAULT_TOKEN_INPUTS,
-  formatNumber, formatRequiredPercent, validateInputs, validateTokenInputs,
+  formatNumber, formatRequiredPercent, formatShock, formatSignedUsd, formatSol, validateInputs, validateTokenInputs,
   type LaunchInputs, type TokenLaunchInputs,
 } from "./scenario";
 
@@ -9,6 +10,24 @@ const withInputs = (changes: Partial<LaunchInputs>) => ({ ...DEFAULT_INPUTS, ...
 const withTokenInputs = (changes: Partial<TokenLaunchInputs>) => ({ ...DEFAULT_TOKEN_INPUTS, ...changes });
 
 describe("launch scenario engine", () => {
+  it("formats prices, shocks and SOL without negative zero or altering Decimal values", () => {
+    const price = new Decimal("123.456789123");
+    const sol = new Decimal("1234.567849");
+    expect(formatNumber(price)).toBe("123.46");
+    expect(price.toString()).toBe("123.456789123");
+    expect(formatShock("-34.567891234")).toBe("-34.57%");
+    expect(formatShock("34.567891234")).toBe("+34.57%");
+    expect(formatShock("-0.001")).toBe("0.00%");
+    expect(formatSol(sol)).toBe("1,234.5678");
+    expect(sol.toString()).toBe("1234.567849");
+    expect(formatSol("1000")).toBe("1,000");
+    expect(formatSol("0.00001")).toBe("0");
+    expect(formatSol("-0.00001")).toBe("0");
+    expect(formatNumber(new Decimal("-0.001"))).toBe("0.00");
+    expect(formatSignedUsd(new Decimal("-0.001"))).toBe("$0.00");
+    expect(formatSignedUsd(new Decimal("-0.01"))).toBe("−$0.01");
+  });
+
   it("calculates every formula and the whole-mint break-even threshold", () => {
     const result = calculateScenario(DEFAULT_INPUTS, "0");
     expect(result.minted.toString()).toBe("5000");

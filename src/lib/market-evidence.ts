@@ -8,6 +8,7 @@ export type StressScenario = {
 
 export type LiveEvidence = {
   status: "live";
+  source: "CoinGecko Demo API" | "CoinGecko Pro API";
   priceUsd: string;
   priceUpdatedAt: string;
   retrievedAt: string;
@@ -30,6 +31,10 @@ export type EvidenceErrorCode =
 
 export type EvidenceResult = LiveEvidence | { status: "unavailable"; code: EvidenceErrorCode };
 
+export function minimumDailyPoints(source: LiveEvidence["source"]): number {
+  return source === "CoinGecko Demo API" ? 365 : 366;
+}
+
 export const FIXTURE_SCENARIOS: StressScenario[] = [
   { id: "fixture-60", label: "Fixture", shock: "-60" },
   { id: "fixture-40", label: "Fixture", shock: "-40" },
@@ -39,8 +44,8 @@ export const FIXTURE_SCENARIOS: StressScenario[] = [
 ];
 
 export const ERROR_MESSAGES: Record<EvidenceErrorCode, string> = {
-  MISSING_KEY: "Set COINGECKO_API_KEY on the server to enable live evidence.",
-  UNAUTHORIZED: "CoinGecko rejected the server credential. Check the key and Pro plan.",
+  MISSING_KEY: "Set COINGECKO_API_KEY or COINGECKO_DEMO_API_KEY on the server to enable live evidence.",
+  UNAUTHORIZED: "CoinGecko rejected the server credential. Check the key and account plan.",
   RATE_LIMITED: "CoinGecko rate limit reached. Try again later.",
   TIMEOUT: "CoinGecko timed out. Check connectivity and try again.",
   MALFORMED_DATA: "CoinGecko returned invalid data. Try again later.",
@@ -60,11 +65,12 @@ export function isEvidenceResult(value: unknown): value is EvidenceResult {
   const record = value as Record<string, unknown>;
   if (record.status === "unavailable") return typeof record.code === "string" && errorCodes.has(record.code);
   if (record.status !== "live" || typeof record.priceUsd !== "string" || !pricePattern.test(record.priceUsd) || new Decimal(record.priceUsd).lte(0)) return false;
+  if (record.source !== "CoinGecko Demo API" && record.source !== "CoinGecko Pro API") return false;
   if (!["priceUpdatedAt", "retrievedAt", "observationStart", "observationEnd"].every(
     (key) => typeof record[key] === "string" && Number.isFinite(Date.parse(record[key] as string)),
   )) return false;
   if (!Number.isInteger(record.dailyPoints) || !Number.isInteger(record.observationCount) ||
-      (record.dailyPoints as number) < 366 || (record.observationCount as number) !== (record.dailyPoints as number) - 30) return false;
+      (record.dailyPoints as number) < minimumDailyPoints(record.source) || (record.observationCount as number) !== (record.dailyPoints as number) - 30) return false;
   if (!Array.isArray(record.scenarios) || record.scenarios.length !== scenarioIds.length) return false;
   return record.scenarios.every((scenario: unknown, index: number) => {
     if (!scenario || typeof scenario !== "object") return false;

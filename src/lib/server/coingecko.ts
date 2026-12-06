@@ -1,13 +1,27 @@
 import "server-only";
 import Decimal from "decimal.js";
 import { parse } from "lossless-json";
-import type { EvidenceErrorCode, EvidenceResult, StressScenario } from "../market-evidence";
+import { minimumDailyPoints, type EvidenceErrorCode, type EvidenceResult, type StressScenario } from "../market-evidence";
 
 const D = Decimal.clone({ precision: 80, rounding: Decimal.ROUND_HALF_UP });
 const DAY = 86_400_000;
-const BASE = "https://pro-api.coingecko.com/api/v3";
-const PRICE_URL = `${BASE}/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true&precision=9`;
-const HISTORY_URL = `${BASE}/coins/solana/market_chart?vs_currency=usd&days=400&interval=daily&precision=9`;
+const PROVIDERS = {
+  pro: {
+    source: "CoinGecko Pro API",
+    baseUrl: "https://pro-api.coingecko.com/api/v3",
+    keyHeader: "x-cg-pro-api-key",
+    historyDays: 400,
+  },
+  demo: {
+    source: "CoinGecko Demo API",
+    baseUrl: "https://api.coingecko.com/api/v3",
+    keyHeader: "x-cg-demo-api-key",
+    historyDays: 365,
+  },
+} as const;
+
+type Credentials = { proApiKey?: string; demoApiKey?: string };
+type Provider = (typeof PROVIDERS)[keyof typeof PROVIDERS];
 
 class EvidenceError extends Error {
   constructor(readonly code: EvidenceErrorCode) {
@@ -56,12 +70,18 @@ export function deriveHistoricalScenarios(prices: { timestamp: number; price: st
   ];
 }
 
-async function requestJson(url: string, key: string, fetcher: typeof fetch, timeoutMs: number): Promise<unknown> {
+async function requestJson(
+  url: string,
+  key: string,
+  keyHeader: string,
+  fetcher: typeof fetch,
+  timeoutMs: number,
+): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetcher(url, {
-      headers: { "x-cg-pro-api-key": key, accept: "application/json" },
+      headers: { [keyHeader]: key, accept: "application/json" },
       signal: controller.signal,
       cache: "no-store",
       redirect: "error",
@@ -82,16 +102,21 @@ async function requestJson(url: string, key: string, fetcher: typeof fetch, time
   }
 }
 
-export async function getCoinGeckoEvidence(
-  key: string | undefined,
-  options: { fetcher?: typeof fetch; now?: () => number; timeoutMs?: number } = {},
+async function requestEvidence(
+  provider: Provider,
+  key: string,
+  options: { fetcher?: typeof fetch; now?: () => number; timeoutMs?: number },
 ): Promise<EvidenceResult> {
-  if (!key?.trim()) return { status: "unavailable", code: "MISSING_KEY" };
   const now = options.now ?? Date.now;
+  const fetcher = options.fetcher ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const base = provider.baseUrl;
+  const priceUrl = `${base}/simple/price?ids=solana&vs_currencies=usd&include_last_updated_at=true&precision=9`;
+  const historyUrl = `${base}/coins/solana/market_chart?vs_currency=usd&days=${provider.historyDays}&interval=daily&precision=9`;
   try {
     const [priceBody, historyBody] = await Promise.all([
-      requestJson(PRICE_URL, key, options.fetcher ?? fetch, options.timeoutMs ?? 8000),
-      requestJson(HISTORY_URL, key, options.fetcher ?? fetch, options.timeoutMs ?? 8000),
+      requestJson(priceUrl, key, provider.keyHeader, fetcher, timeoutMs),
+      requestJson(historyUrl, key, provider.keyHeader, fetcher, timeoutMs),
     ]);
     const fetchedAt = now();
     const priceData = object(object(priceBody).solana);
@@ -104,20 +129,27 @@ export async function getCoinGeckoEvidence(
 
     const raw = object(historyBody).prices;
     if (!Array.isArray(raw) || raw.length > 1000) throw new EvidenceError("MALFORMED_DATA");
-    const points: { timestamp: number; price: string }[] = [];
-    for (const [index, entry] of raw.entries()) {
+    const observations: { timestamp: number; price: string }[] = [];
+    for (const entry of raw) {
       if (!Array.isArray(entry) || entry.length !== 2) throw new EvidenceError("MALFORMED_DATA");
       const timestamp = positiveTimestamp(entry[0]);
       const value = priceDecimal(entry[1]);
       if (timestamp > fetchedAt) throw new EvidenceError("MALFORMED_DATA");
-      if (timestamp % DAY !== 0) {
-        if (index === raw.length - 1) continue;
-        throw new EvidenceError("MALFORMED_DATA");
-      }
-      if (points.length && timestamp - points[points.length - 1].timestamp !== DAY) throw new EvidenceError("INSUFFICIENT_HISTORY");
-      points.push({ timestamp, price: value.toString() });
+      observations.push({ timestamp, price: value.toString() });
     }
-    if (points.length < 366 || points[points.length - 1].timestamp - points[0].timestamp < 365 * DAY) {
+    observations.sort((a, b) => a.timestamp - b.timestamp);
+    const points: { timestamp: number; price: string }[] = [];
+    for (const observation of observations) {
+      const timestamp = Math.floor(observation.timestamp / DAY) * DAY;
+      const point = { timestamp, price: observation.price };
+      if (points.length && timestamp === points[points.length - 1].timestamp) {
+        points[points.length - 1] = point;
+      } else {
+        if (points.length && timestamp - points[points.length - 1].timestamp !== DAY) throw new EvidenceError("INSUFFICIENT_HISTORY");
+        points.push(point);
+      }
+    }
+    if (points.length < minimumDailyPoints(provider.source)) {
       throw new EvidenceError("INSUFFICIENT_HISTORY");
     }
     if (fetchedAt - points[points.length - 1].timestamp > 3 * DAY) throw new EvidenceError("STALE_DATA");
@@ -127,6 +159,7 @@ export async function getCoinGeckoEvidence(
     }
     return {
       status: "live",
+      source: provider.source,
       priceUsd,
       priceUpdatedAt: new Date(updatedAt).toISOString(),
       retrievedAt: new Date(fetchedAt).toISOString(),
@@ -141,15 +174,33 @@ export async function getCoinGeckoEvidence(
   }
 }
 
+export async function getCoinGeckoEvidence(
+  credentials: Credentials,
+  options: { fetcher?: typeof fetch; now?: () => number; timeoutMs?: number } = {},
+): Promise<EvidenceResult> {
+  const proKey = credentials.proApiKey?.trim();
+  const demoKey = credentials.demoApiKey?.trim();
+  if (!proKey && !demoKey) return { status: "unavailable", code: "MISSING_KEY" };
+
+  if (proKey) {
+    const proResult = await requestEvidence(PROVIDERS.pro, proKey, options);
+    if (proResult.status === "live" || !demoKey) return proResult;
+  }
+  if (demoKey) return requestEvidence(PROVIDERS.demo, demoKey, options);
+  return { status: "unavailable", code: "MISSING_KEY" };
+}
+
 let cached: { result: EvidenceResult; expiresAt: number } | undefined;
 let pending: Promise<EvidenceResult> | undefined;
 
-export function getCachedCoinGeckoEvidence(key: string | undefined): Promise<EvidenceResult> {
-  if (!key?.trim()) return Promise.resolve({ status: "unavailable", code: "MISSING_KEY" });
+export function getCachedCoinGeckoEvidence(credentials: Credentials): Promise<EvidenceResult> {
+  if (!credentials.proApiKey?.trim() && !credentials.demoApiKey?.trim()) {
+    return Promise.resolve({ status: "unavailable", code: "MISSING_KEY" });
+  }
   if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.result);
   if (pending) return pending;
 
-  pending = getCoinGeckoEvidence(key).then((result) => {
+  pending = getCoinGeckoEvidence(credentials).then((result) => {
     const expiresAt = result.status === "live"
       ? Math.min(Date.now() + 300_000, Date.parse(result.priceUpdatedAt) + 600_000)
       : Date.now() + 30_000;

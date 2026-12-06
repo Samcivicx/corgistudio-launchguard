@@ -237,10 +237,30 @@ export function calculateTokenScenario(
 }
 
 export function formatNumber(value: Decimal, places = 2): string {
-  const fixed = value.toFixed(places);
+  const fixed = value.toFixed(places).replace(/^-0(?=\.0+$|$)/, "0");
   const [whole, fraction] = fixed.split(".");
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+}
+
+export function formatSol(value: Decimal | string): string {
+  return formatNumber(new D(value), 4).replace(/\.?0+$/, "");
+}
+
+export function formatSolLamports(value: bigint | string): string {
+  return formatSol(new D(value.toString()).div(1_000_000_000));
+}
+
+export function formatShock(shock: string): string {
+  const value = new D(shock);
+  const rounded = value.toDecimalPlaces(2);
+  return `${rounded.gt(0) ? "+" : ""}${formatNumber(rounded)}%`;
+}
+
+export function formatSignedUsd(value: Decimal): string {
+  const negative = value.isNegative();
+  const sign = negative && value.toDecimalPlaces(2).isZero() ? "" : negative ? "−" : "+";
+  return `${sign}$${formatNumber(value.abs())}`;
 }
 
 export function formatRequiredPercent(value: Decimal): string {

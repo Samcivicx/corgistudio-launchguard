@@ -12,6 +12,7 @@ import { parseSolanaAddress, type SolanaTreasuryEvidence } from "./solana-eviden
 const now = Date.now();
 const liveEvidence: LiveEvidence = {
   status: "live",
+  source: "CoinGecko Pro API",
   priceUsd: "123.45",
   priceUpdatedAt: new Date(now - 60_000).toISOString(),
   retrievedAt: new Date(now).toISOString(),
@@ -151,8 +152,15 @@ describe("solvency policy agent", () => {
     const result = complete({ solPrice: "1" }, liveEvidence);
     expect(result.confidence).toBe("high");
     expect(result.evidence.quality).toBe("live");
+    expect(result.evidence.source).toBe("CoinGecko Pro API");
     expect(result.scenarios.find(({ role }) => role === "baseline")?.result.scenarioPrice.toString()).toBe("123.45");
     expect(result.findings.some(({ id }) => id === "fixture-evidence")).toBe(false);
+  });
+
+  it("preserves the Demo API source in agent evidence", () => {
+    const result = complete({}, { ...liveEvidence, source: "CoinGecko Demo API", dailyPoints: 365, observationCount: 335 });
+    expect(result.evidence.source).toBe("CoinGecko Demo API");
+    expect(result.confidence).toBe("high");
   });
 
   it("adds optional verified wallet facts without changing projected proceeds", () => {

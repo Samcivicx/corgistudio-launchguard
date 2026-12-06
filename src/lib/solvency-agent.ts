@@ -221,7 +221,7 @@ function assessEvidence(
   return {
     quality: live ? "live" : evidence === null ? "fixture" : code ? "unavailable" : "fixture",
     confidence: live ? "high" : "limited",
-    source: live ? "CoinGecko Pro API" : "Illustrative local fixture",
+    source: liveEvidence ? liveEvidence.source : "Illustrative local fixture",
     collectedAt: new Date(now).toISOString(),
     ...(code ? { code } : {}),
     ...(liveEvidence ? {

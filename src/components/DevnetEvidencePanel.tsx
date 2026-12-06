@@ -11,6 +11,7 @@ import {
 } from "@wallet-standard/features";
 import type { Wallet } from "@wallet-standard/base";
 import { useEffect, useMemo, useState } from "react";
+import { formatSolLamports } from "../lib/scenario";
 import {
   fetchDevnetBalance,
   formatSolBalance,
@@ -335,7 +336,7 @@ export default function DevnetEvidencePanel({
             <span>DEVNET SOL BALANCE</span>
             <strong>
               {activeBalance.status === "loaded"
-                ? `${formatSolBalance(activeBalance.lamports)} SOL`
+                ? `${formatSolLamports(activeBalance.lamports)} SOL`
                 : activeBalance.status === "loading"
                   ? "Retrieving…"
                   : activeBalance.status === "error"
